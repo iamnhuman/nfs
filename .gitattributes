@@ -1,0 +1,5 @@
+# The root HTML is generated. The source template is web/index.html.
+/index.html -text -diff linguist-generated=true
+*.glb binary
+*.hdr binary
+*.bin binary

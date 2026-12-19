@@ -1,0 +1,216 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {createCanvas} from '@napi-rs/canvas'
+import * as T from 'three'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
+import {installDetail} from '../src/lod.js'
+import {tuneCar} from '../src/trueno.js'
+import {Chase} from '../src/camera.js'
+import {CarDynamics} from '../src/dynamics.js'
+import {addDepot} from '../src/depot.js'
+import {addWaterside} from '../src/waterside.js'
+import {distanceFilter} from '../src/visibility.js'
+import {Circuit,HALF_WIDTH} from '../src/track.js'
+import {buildHighway} from '../src/highway.js'
+import {addDocks} from '../src/docks.js'
+
+globalThis.self=globalThis
+globalThis.createImageBitmap=async()=>({width:1,height:1})
+globalThis.document={createElement:()=>createCanvas(1,1)}
+globalThis.matchMedia=()=>({matches:false})
+const load=name=>Uint8Array.from(readFileSync(new URL('../public/assets/'+name,import.meta.url))).buffer
+const model=async()=> (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(load('trueno.glb'),'')).scene
+const track=new Circuit()
+
+test('secondary passes share vertex buffers, change index lists and restore full detail',async t=>{
+  const car=await model()
+  const main=new T.Camera(),probe=new T.Camera()
+  const quality=installDetail(car,load('trueno-lod.bin'),main)
+  const count=(camera,shadow=false)=>{
+    let n=0
+    car.traverse(o=>{
+      if(!o.isMesh)return
+      const original=o.geometry.index
+      if(shadow)o.onBeforeShadow()
+      else o.onBeforeRender(null,null,camera)
+      n+=o.geometry.index.count/3
+      if(shadow)o.onAfterShadow()
+      else o.onAfterRender()
+      assert.equal(o.geometry.index,original)
+    })
+    return n
+  }
+  const all=count(main),reflection=count(probe)
+  assert.equal(all,378332)
+  assert.ok(reflection<all*.25&&reflection>all*.12)
+  assert.equal(count(main,true),reflection)
+  assert.equal(count(main),all)
+  quality(true)
+  assert.equal(count(main),reflection)
+  t.diagnostic(all+' main triangles, '+reflection+' secondary triangles')
+})
+
+test('cockpit speed readout clears the steering rim and gloves over the steering range',async()=>{
+  const scene=new T.Scene(),car=new CarDynamics()
+  const toy=tuneCar(scene,await model(),new T.CubeTexture())
+  const camera=new T.PerspectiveCamera(45,1.7777,.065,1220)
+  const chase=new Chase(camera,{addEventListener(){}},track)
+  chase.mode=3
+  const ray=new T.Raycaster(),target=new T.Vector3(),dir=new T.Vector3()
+  let display
+  const objects=[]
+  toy.rig.traverse(o=>{
+    if(!o.isMesh)return
+    if(o.material.name==='Fluorescent digital cluster')display=o
+    if(['Fluorescent digital cluster','Stitched driving gloves','SteeringWheel','Centre marker'].includes(o.material.name))
+      objects.push(o)
+  })
+  for(const turn of [0,.17,-.17,.32,.62,-.32,-.62]){
+    car.steerAngle=turn;car.slip=-.8*turn
+    toy.update(car,{brake:0,handbrake:0},1,true)
+    chase.update(car,.1,0,true,false,toy.cabinPose)
+    camera.updateMatrixWorld()
+    scene.updateMatrixWorld(true)
+    for(let i=0;i<11;i++)for(let j=0;j<6;j++){
+      target.set(-.035+(i+.5)/11*.071,-.021+.044*(j+.5)/6,0).applyMatrix4(display.matrixWorld)
+      ray.set(camera.position,dir.copy(target).sub(camera.position).normalize())
+      const hit=ray.intersectObjects(objects,false)[0]
+      assert.ok(hit?.object===display,'obstruction at '+turn+' / '+(hit?.object?.material.name||'missing target'))
+    }
+  }
+})
+test('building and shed geometry clears the deck, distant props are culled and return intact',t=>{
+  const scene=new T.Scene()
+  const maps={concrete:new T.Texture(),concreteNormal:new T.Texture(),shops:new T.Texture()}
+  const shore=addWaterside(scene,track,maps)
+  const shed=addDepot(scene,maps)
+  assert.equal(shore.userData.plots,44)
+  buildHighway(scene,track,maps)
+  addDocks(scene,track,new T.Texture())
+  scene.updateMatrixWorld(true)
+  assert.equal(scene.userData.sources.length,373)
+  assert.ok(shed.getObjectByName('Service / spare tyres').count>70)
+  let samples=0,nearest=Infinity
+  for(const group of [shore,shed]){
+    const p=new T.Vector3(),m=new T.Matrix4()
+    group.traverse(o=>{
+      if(!o.isInstancedMesh)return
+      for(let k=0;k<o.count;k++){
+        o.getMatrixAt(k,m);m.premultiply(o.matrixWorld)
+        for(const x of [-.5,.5])for(const z of [-.5,.5])for(const y of [-.5,.5]){
+          p.set(x,y,z).applyMatrix4(m)
+          if(p.y<-.02||p.y>3)continue
+          samples++
+          nearest=Math.min(nearest,track.nearest(p.x,p.z).distance)
+        }
+      }
+    })
+  }
+  assert.ok(nearest>HALF_WIDTH)
+  const filter=distanceFilter(scene)
+  const counts=[]
+  for(const m of [0,440,840,1020,1470]){
+    counts.push(filter(track.at(m),0))
+    assert.ok(counts.at(-1)>15000)
+  }
+  const reference=filter(track.at(0),1)
+  assert.ok(reference<=counts[0])
+  assert.ok(filter(track.at(0),2)>reference)
+  t.diagnostic(samples+' vertices, smallest lateral offset '+nearest.toFixed(3)+' m, filtered triangles '+counts.join(' / '))
+  // Check the compaction path independently with alternating visible indices.
+  const o=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial(),100)
+  for(let i=0;i<100;i++){
+    o.setMatrixAt(i,new T.Matrix4().makeScale(.015,.06,.046).setPosition(i%2*300,i,0))
+    o.setColorAt(i,new T.Color(i,i,i))
+  }
+  const cut=distanceFilter(o)
+  for(const x of [0,300,0]){
+    cut({x,z:0},2);assert.equal(o.count,50)
+    for(let i=0;i<50;i++){
+      assert.equal(o.instanceColor.array[i*3],i*2+x/300)
+      assert.equal(o.instanceMatrix.array[i*16+13],i*2+x/300)
+    }
+  }
+})
+
+import {rearMirror} from '../src/mirror.js'
+test('all 91 points on the live rear view sit in front of the factory glass and rim',async()=>{
+  const car=new CarDynamics(),scene=new T.Scene()
+  const toy=tuneCar(scene,await model(),new T.CubeTexture())
+  const camera=new T.PerspectiveCamera(45,16/9,.065,1220)
+  camera.layers.enable(1)
+  const chase=new Chase(camera,{addEventListener(){}},track)
+  const update=rearMirror(toy,{behind(){}},false,T.HalfFloatType)
+  chase.mode=3
+  toy.update(car,{brake:0,handbrake:0},.1,true)
+  chase.update(car,.1,0,true,false,toy.cabinPose)
+  update(car,true,0,false,true)
+  scene.updateMatrixWorld(true);camera.updateMatrixWorld()
+  const objects=[]
+  toy.rig.traverseVisible(o=>{if(o.isMesh&&!o.material.transparent)objects.push(o)})
+  const mirror=objects.find(o=>o.material.name==='Rear view')
+  const ray=new T.Raycaster(),p=new T.Vector3(),dir=new T.Vector3()
+  ray.layers.enable(1)
+  assert.ok(mirror.layers.test(camera.layers))
+  for(let y=-3;y<=3;y++)for(let x=-6;x<=6;x++){
+    p.set(x*.014,y*.007,0).applyMatrix4(mirror.matrixWorld)
+    const uv=p.clone().project(camera)
+    assert.ok(Math.abs(uv.x)<1&&Math.abs(uv.y)<1)
+    ray.set(camera.position,dir.copy(p).sub(camera.position).normalize())
+    const hit=ray.intersectObjects(objects,false)[0]
+    assert.ok(hit?.object===mirror,'mirror blocked by '+hit?.object.name+' at '+x+' / '+y)
+  }
+  update(car,false,1,false,false)
+  assert.equal(mirror.visible,false)
+})
+
+test('the six exterior panes use continuous fitted normals, with no inward duplicates',async()=>{
+  const raw=await model()
+  const toy=tuneCar(new T.Scene(),raw,new T.CubeTexture())
+  const body=raw.getObjectByName('CarBody_Primary_0')
+  const glass=raw.getObjectByName('CarBody_Windows_0')
+  raw.updateWorldMatrix(true,true)
+  assert.equal(body.material.shadowSide,T.BackSide)
+  assert.equal(glass.material.name,'Laminated glass')
+  assert.equal(glass.castShadow,false)
+  // Both passes share a single exterior sheet. Only the near side reflects.
+  assert.equal(glass.material.side,T.DoubleSide)
+  assert.equal(glass.material.forceSinglePass,false)
+  assert.match(glass.material.fragmentShader,/#ifdef FLIP_SIDED[^]*?return;[^]*?#endif[^]*?vec3 shine=localReflection/)
+  assert.equal(glass.material.depthWrite,false)
+  const g=glass.geometry
+  assert.equal(g.userData.exteriorPanes,6)
+  const normals=g.attributes.normal,outer=g.attributes.outerPane
+  const a=new T.Vector3(),b=new T.Vector3()
+  let count=0,worst=0
+  for(let j=0;j<g.index.count;j+=3){
+    const ids=[0,1,2].map(k=>g.index.getX(j+k))
+    const mask=ids.map(i=>outer.getX(i))
+    assert.equal(Math.min(...mask),Math.max(...mask))
+    if(!mask[0])continue
+    for(let k=0;k<3;k++){
+      a.fromBufferAttribute(normals,ids[k])
+      b.fromBufferAttribute(normals,ids[(k+1)%3])
+      assert.ok(Math.abs(a.length()-1)<1e-5)
+      worst=Math.max(worst,a.angleTo(b))
+    }
+    count++
+  }
+  assert.ok(count>50)
+  assert.ok(worst<.08,'largest pane-normal deviation '+worst)
+  const driver=toy.rig.getObjectByName('Pilot')
+  const car=new CarDynamics()
+  car.reset()
+  toy.update(car,{handbrake:0,brake:0},1/60,false)
+  assert.ok(driver.visible)
+  const helmet=toy.rig.getObjectByName('Full-face helmet')
+  helmet.updateWorldMatrix(true,false)
+  const head=new T.Box3().setFromObject(helmet,true)
+  assert.ok(head.max.y<1.23&&head.min.y>.88)
+  assert.ok(head.containsPoint(new T.Vector3(.3668,1.07,.275)))
+  toy.update(car,{handbrake:0,brake:0},1/60,true)
+  assert.equal(driver.visible,false)
+  assert.equal(glass.material.visible,false)
+})

@@ -1,0 +1,36 @@
+import {DefaultLoadingManager} from 'three'
+
+// file:// pages cannot fetch neighbouring models reliably. The standalone
+// edition carries their original bytes in inert script tags. Make same-page
+// blob URLs on demand and let the usual Three.js loaders decode the assets.
+export function mountAssets(root=document,manager=DefaultLoadingManager){
+  const nodes=root.querySelectorAll('script[data-bayside-asset]')
+  if(!nodes.length)return
+  const sources=new Map(),cache=new Map()
+  for(const node of nodes){
+    sources.set('/assets/'+node.dataset.baysideAsset,node)
+  }
+  manager.setURLModifier(url=>{
+    if(cache.has(url))return cache.get(url)
+    const source=sources.get(url)
+    if(!source)return url // e.g. a texture embedded in a glTF buffer
+    const encoded=source.textContent
+    const bytes=typeof Uint8Array.fromBase64==='function'?Uint8Array.fromBase64(encoded):decode(encoded)
+    const objectURL=URL.createObjectURL(new Blob([bytes],{type:source.type}))
+    cache.set(url,objectURL)
+    sources.delete(url)
+    source.remove()
+    return objectURL
+  })
+  return ()=>{
+    for(const url of cache.values())URL.revokeObjectURL(url)
+    manager.setURLModifier(undefined)
+    cache.clear()
+  }
+}
+
+function decode(encoded){
+  const value=atob(encoded),data=new Uint8Array(value.length)
+  for(let i=0;i<value.length;i++)data[i]=value.charCodeAt(i)
+  return data
+}

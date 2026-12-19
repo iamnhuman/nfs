@@ -1,0 +1,105 @@
+// Build the same static world on the CPU. No renderer, DOM or window required.
+import * as T from 'three'
+import {createCanvas,loadImage} from '@napi-rs/canvas'
+import {writeFileSync,readFileSync,mkdirSync} from 'node:fs'
+import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
+import {Circuit} from '../src/track.js'
+import {LIGHT,charts,AIR} from '../src/bake-layout.js'
+import {buildHighway} from '../src/highway.js'
+import {addDocks} from '../src/docks.js'
+import {makeRoad} from '../src/road.js'
+import {addSkyline} from '../src/skyline.js'
+import {addDepot} from '../src/depot.js'
+import {addWaterside} from '../src/waterside.js'
+
+const scene=new T.Scene(),track=new Circuit()
+globalThis.document={createElement(type){
+  if(type!=='canvas') throw Error('Baker only supports paint canvases')
+  return createCanvas(1,1)
+}}
+const maps={}
+for(const [key,file] of Object.entries({
+  asphalt:'asphalt_04_diff_2k',concrete:'cracked_concrete_wall_diff_1k',
+  shutter:'painted_metal_shutter_diff_1k',cracks:'asphalt_02_diff_1k',shed:'shed-diff.png',shops:'shops-diff.png',office:'office-diff.png',homes:'homes-diff.png',quay:'quay-diff.png'
+})){
+  const image=await loadImage('public/assets/'+(file.includes('.')?file:file+'.jpg'))
+  maps[key]=new T.Texture(image)
+}
+maps.normal=maps.concreteNormal=maps.roughness=new T.Texture()
+makeRoad(scene,track,maps)
+buildHighway(scene,track,maps)
+addDocks(scene,track,maps.shutter)
+addSkyline(scene,null,maps)
+addDepot(scene,maps)
+const district=addWaterside(scene,track,maps)
+console.log('Waterside buildings',district.userData.plots)
+scene.updateMatrixWorld(true)
+
+const means=new Map()
+function mean(tex){
+  if(!tex?.image?.width || tex.image.data)return new T.Color(1,1,1)
+  if(means.has(tex))return means.get(tex)
+  const canvas=createCanvas(32,32),g=canvas.getContext('2d')
+  g.drawImage(tex.image,0,0,32,32)
+  const pixels=g.getImageData(0,0,32,32).data
+  const c=new T.Color(0,0,0),tmp=new T.Color()
+  for(let i=0;i<pixels.length;i+=4)c.add(tmp.setRGB(pixels[i]/255,pixels[i+1]/255,pixels[i+2]/255,T.SRGBColorSpace))
+  c.multiplyScalar(1/1024)
+  means.set(tex,c)
+  return c
+}
+const triangles=[],p=new T.Vector3(),mat=new T.Matrix4(),sample=new T.Color()
+scene.traverseVisible(m=>{
+  if(!m.isMesh||m.userData.skipBake||m.material.transparent)return
+  const material=m.material
+  const albedo=material.userData.bakeTint||material.color.clone().multiply(mean(material.map))
+  if(material.metalness)albedo.multiplyScalar(1-material.metalness*.75)
+  if(m.isReflector)albedo.setRGB(.074,.079,.092)
+  const g=m.geometry
+  const pos=g.attributes.position, color=g.attributes.color
+  const coords=new Float32Array(pos.count*3)
+  const a=new T.Color()
+  for(let i=0;i<(m.isInstancedMesh?m.count:1);i++){
+    if(m.isInstancedMesh){m.getMatrixAt(i,mat);mat.premultiply(m.matrixWorld)}
+    else mat.copy(m.matrixWorld)
+    a.copy(albedo)
+    if(m.instanceColor){m.getColorAt(i,sample);a.multiply(sample)}
+    const emission=material.isMeshBasicMaterial?Math.min(1,Math.max(a.r,a.g,a.b)/1.7):material.emissiveIntensity||0
+    const e=material.isMeshBasicMaterial?a.clone().multiplyScalar(emission):material.emissive.clone().multiply(mean(material.emissiveMap)).multiplyScalar(emission)
+    if(m.userData.lightSource)e.setRGB(0,0,0)
+    a.setRGB(Math.min(.83,a.r),Math.min(.83,a.g),Math.min(.83,a.b))
+    for(let k=0;k<pos.count;k++)p.fromBufferAttribute(pos,k).applyMatrix4(mat).toArray(coords,k*3)
+    for(let k=0;k<(g.index?.count||pos.count);k+=3){
+      const v0=g.index?g.index.getX(k):k
+      for(let j=0;j<3;j++){
+        const l=3*(g.index?g.index.getX(k+j):k+j)
+        triangles.push(coords[l],coords[l+1],coords[l+2])
+      }
+      if(color)sample.fromBufferAttribute(color,v0)
+      else sample.setScalar(1)
+      triangles.push(a.r*sample.r,a.g*sample.g,a.b*sample.b,e.r*sample.r,e.g*sample.g,e.b*sample.b)
+    }
+  }
+})
+const sources=scene.userData.sources||[]
+const hdrbytes=Uint8Array.from(readFileSync('public/assets/belfast.hdr'))
+const hdr=new HDRLoader().setDataType(T.FloatType).parse(hdrbytes.buffer)
+const sky=[]
+for(let y=0;y<128;y++)for(let x=0;x<512;x++){
+  const a=(y*8*hdr.width+x*4)*4
+  sky.push(hdr.data[a],hdr.data[a+1],hdr.data[a+2])
+}
+const curve=[]
+for(const n of [LIGHT.rows,LIGHT.probeRows]){
+  for(let i=0;i<n;i++){
+    const p=track.at((i+.5)*track.length/n)
+    curve.push(p.x,p.z,Math.cos(p.heading),-Math.sin(p.heading))
+  }
+}
+const params=[triangles.length/15,sources.length,LIGHT.width,LIGHT.rows,LIGHT.road,
+  LIGHT.probeCols,LIGHT.probeRows,LIGHT.probeHeights.length,charts.length,
+  LIGHT.lateral,LIGHT.probeSpan,...LIGHT.sun,...LIGHT.probeHeights,...AIR.shape,...AIR.base,...AIR.span]
+mkdirSync('.cache',{recursive:true})
+const data=[params,curve,charts.flat(2),sources.flat(),sky,triangles].map(x=>Buffer.from(new Float32Array(x).buffer))
+writeFileSync('.cache/scene.bin',Buffer.concat(data))
+console.log('Static triangles',triangles.length/15,'lights',sources.length,'charts',charts.length)

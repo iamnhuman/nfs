@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.DS_Store
+
+.cache/
+
+# Optional exports from the game are local build products.
+/media/
+*.mp4

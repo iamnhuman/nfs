@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0a1018">
+  <title>Bayside 86 · Toyota Sprinter Trueno</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23ff5631' d='M12 6h8L9 34H1zM23 6h16L28 34H12z'/%3E%3C/svg%3E">
+</head>
+<body>
+  <canvas id="world" aria-label="Bayside 86. Портовая трасса, Toyota AE86"></canvas>
+  <div id="hud" hidden>
+    <div id="run">
+      <div class="brand"><i></i>BAYSIDE<span>86</span></div>
+      <div class="scoreline"><b id="score">0</b><em>DRIFT PTS</em></div>
+      <div class="stat">Круг <span id="lap">01</span><span id="time">0:00.00</span></div>
+      <div id="linkInfo" hidden>Тандем <b id="linkTime">0.00 с</b> · <span id="separation"></span></div>
+    </div>
+    <div id="tools">
+      <button id="sound" title="Звук (M)" aria-label="Звук">
+        <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="volume" d="M15.6 8.4a5 5 0 0 1 0 7.2M18.3 5.7a9 9 0 0 1 0 12.6"/><path class="mute" d="m16 9 6 6m-6 0 6-6"/></svg>
+      </button>
+      <button id="camera" title="Камера (C)" aria-label="Камера">
+        <svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg>
+      </button>
+      <button id="pause" title="Пауза (Esc)" aria-label="Пауза"><svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 4v16M16 4v16"/></svg></button>
+    </div>
+    <canvas id="map" width="420" height="456"></canvas>
+    <div id="telemetry" hidden></div>
+    <div id="meter">
+      <svg id="dial" viewBox="0 0 240 240"></svg>
+      <div id="gear">1</div>
+      <div id="speed">0</div>
+      <div class="units">KM/H</div>
+      <div id="nos">N₂O</div>
+    </div>
+    <div id="combo" hidden>
+      <b id="chain"></b><b id="multi"></b>
+      <div class="measure"><div id="grace"></div></div>
+    </div>
+    <div id="notice"></div>
+    <div id="keys">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Ехать</span>
+      <span><kbd>Пробел</kbd>Ручник</span>
+      <span><kbd>Shift</kbd>Нитро</span>
+      <span><kbd>C</kbd>Камера</span>
+      <span><kbd>N</kbd>Погода</span>
+    </div>
+    <div id="touch">
+      <div><button data-key="KeyA">❮</button><button data-key="KeyD">❯</button></div>
+      <div><button data-key="ShiftLeft">N₂O</button><button data-key="Space">Ручник</button></div>
+      <div><button data-key="KeyS">Тормоз</button><button data-key="KeyW">Газ</button></div>
+    </div>
+  </div>
+  <section id="menu" hidden>
+    <div class="panel">
+      <div class="brand"><i></i>BAYSIDE<span>86</span></div>
+      <h1>Пауза</h1>
+      <div class="stats">Рекорд <b id="best">0</b> Лучший круг <b id="lapbest">—</b></div>
+      <button id="resume">Продолжить</button>
+      <button id="restart">Начать заново <small>R</small></button>
+      <button id="replay" disabled>Повтор <small id="replayLength">V</small></button>
+      <button id="photo">Фоторежим <small>F</small></button>
+      <button id="paint">Цвет кузова <small id="finish">Жемчуг</small></button>
+      <button id="tandem">Парный дрифт · T <small id="pairLabel">Выкл</small></button>
+      <div id="pairGuide" hidden>Держись в пределах 24 м и скользи в ту же сторону. Лучшее синхронное скольжение — <b id="pairBest"></b>.</div>
+      <button id="quality">Графика <small id="qualityLabel">Авто</small></button>
+      <button id="alias">Сглаживание <small id="aliasLabel">Авто</small></button>
+      <button id="climate">Погода · N <small id="weather">Золотой час</small></button>
+      <button id="harbour">Левиафан · K <small id="harbourLabel">Вкл</small></button>
+      <button id="lighting">Непрямой свет · G <small id="giLabel">Включён</small></button>
+      <div class="manual">
+        <p>Набери скорость, начни поворот и коротко нажми ручник. Поддерживай занос газом. Удар о стену сбрасывает связку.</p>
+        <dl>
+          <dt>WASD / ↑ ← ↓ →</dt><dd>Газ, руль, тормоз и задний ход</dd>
+          <dt>Пробел / Shift</dt><dd>Ручник и нитро</dd>
+          <dt>C / B</dt><dd>Смена камеры, включая салон / взгляд назад</dd>
+          <dt>Мышь</dt><dd>Вращать камеру</dd>
+          <dt>M / H / Esc</dt><dd>Звук, интерфейс и пауза</dd>
+          <dt>I</dt><dd>Частота кадров и нагрузка</dd>
+          <dt>Геймпад</dt><dd>Левый стик, RT и LT, A для ручника, X для нитро</dd>
+        </dl>
+      </div>
+      <a href="/credits.txt" target="_blank" rel="noopener">Модель Toyota AE86 © Martin Trafas · Авторы и лицензии</a>
+    </div>
+  </section>
+  <section id="playback" hidden aria-label="Повтор заезда">
+    <div class="filmstrip">
+      <span id="clipTime"></span>
+      <input type="range" id="timeline" min="0" max="1000" step="1" value="0" aria-label="Позиция в повторе">
+    </div>
+    <button id="exitReplay" title="Вернуться за руль (V)">Заезд ↗</button>
+    <button id="playClip" title="Пауза или воспроизведение (пробел)">Пауза</button>
+    <button id="clipRate" title="Скорость повтора (Q)">0,5×</button>
+    <button id="clipAngle" title="Камера повтора (C)">Смена планов</button>
+    <button id="clipPhoto" title="Остановить и вращать камеру (F)">Фото</button>
+  </section>
+  <section id="studio" aria-label="Фоторежим" hidden>
+    <button id="exitPhoto" title="Продолжить заезд (F)">Заезд ↗</button>
+    <button id="focal" title="Фокусное расстояние (колесо мыши или Q)">44 мм</button>
+    <button id="aperture" title="Диафрагма (E)">ƒ/2.8</button>
+    <button id="studioGI" title="Расчётный свет (G)">GI вкл</button>
+    <button id="studioWeather" title="Погода (N)">Золотой час</button>
+    <span>Потяни, чтобы повернуть · H скрывает панель</span>
+  </section>
+  <div id="loading">
+    <div class="brand"><i></i>BAYSIDE<span>86</span></div>
+    <div class="measure"><div id="progress"></div></div>
+    <span id="stage">Загрузка трассы</span>
+    <button hidden id="retry">Повторить</button>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

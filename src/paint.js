@@ -1,0 +1,226 @@
+import * as T from 'three'
+import {seeded} from './structure.js'
+import {LIGHT} from './bake-layout.js'
+
+function waterBeads(){
+  const n=512,r=seeded(186927)
+  const pixels=new Uint8Array(n*n*4)
+  for(let i=0;i<pixels.length;i+=4){
+    pixels[i]=pixels[i+1]=128
+    pixels[i+2]=Math.floor(r()*256)
+  }
+  for(let k=0;k<2150;k++){
+    const x0=n*r(),y0=n*r(),radius=1.3+5.3*r()**3
+    for(let x=Math.floor(x0-radius);x<x0+radius;x++)for(let y=Math.floor(y0-radius);y<y0+radius;y++){
+      const u=(x-x0)/radius,v=(y-y0)/radius,d=u*u+v*v
+      if(d>=1)continue
+      const i=4*(((y+n)%n)*n+((x+n)%n))
+      pixels[i]=128+Math.round(124*u)
+      pixels[i+1]=128+Math.round(124*v)
+      pixels[i+3]=Math.floor(255*(1-d*d))
+    }
+  }
+  const map=new T.DataTexture(pixels,n,n)
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter
+  map.magFilter=T.LinearFilter;map.anisotropy=4
+  map.needsUpdate=true
+  return map
+}
+
+const {lo,hi,side}=LIGHT.hall
+const surface=`
+  uniform samplerCube localSky,oldSky;
+  uniform float skyMix;
+  uniform sampler2D droplets;
+  uniform vec3 probeCenter,oldCenter;
+  uniform mat4 bodyToLocal;
+  uniform float polish;
+  uniform vec2 filmWater;
+  uniform vec3 coatTravel;
+  varying vec3 lacquerPoint;
+  // Over the start line the nearest bright crossbar is only 5 m above
+  // the road. Its depth must agree for both capture origins, or passing
+  // beneath it produces a second, displaced image of the same lamp.
+  float gantryFootprint(vec3 p,vec3 r) {
+    float z=p.z+r.z*(5.-p.y)/max(.10,r.y);
+    return (1.-smoothstep(1.5,5.,abs(z-186.35)))*smoothstep(.27,.69,r.y);
+  }
+  // Parallax correction for the nearby walls, rather than assuming an
+  // infinitely distant cubemap. Outdoor reflections transition continuously.
+  vec3 localRay(vec3 p,vec3 r,vec3 center){
+    vec3 farBox=vec3(${side},13.,${hi}.);
+    vec3 nearBox=vec3(-${side},0.,${lo}.);
+    vec3 wall=mix(nearBox,farBox,step(vec3(0.),r));
+    vec3 t=(wall-p)/(r+vec3(.0000001));
+    t.y=mix(t.y,(5.-p.y)/max(.10,r.y),gantryFootprint(p,r));
+    float intersection=max(0.,min(min(t.x,t.y),t.z));
+    vec3 hit=p+intersection*r;
+    float fade=filmWater.y*(1.-smoothstep(25.,51.,intersection));
+    vec3 roadHit=p+r*max(0.,-p.y/min(-.001,r.y));
+    vec3 direct=mix(r,normalize(roadHit-center),smoothstep(.14,.57,-r.y));
+    return normalize(mix(direct,normalize(hit-center),fade));
+  }
+  vec3 localReflection(vec3 point,vec3 dir,float gloss){
+    vec3 current=localRay(point,dir,probeCenter);
+    vec3 previous=localRay(point,dir,oldCenter);
+    vec2 spread=max(vec2(length(dFdx(previous)),length(dFdx(current))),
+      vec2(length(dFdy(previous)),length(dFdy(current))));
+    // The reflected band of an overhead lamp crosses the glass even if the
+    // camera follows the car exactly. Include angular travel over the shutter
+    // in the reflection footprint. Distant skyline detail stays sharp.
+    vec3 dx=coatTravel-dir*dot(coatTravel,dir);
+    float gantry=gantryFootprint(point,dir);
+    float height=mix(10.5,4.,gantry);
+    float sweep=length(dx)*filmWater.y*max(0.,dir.y)*112./height;
+    vec2 pixel=max(vec2(1.),spread*91.)*exp2(gloss);
+    vec2 level=clamp(.5*log2(pixel*pixel+sweep*sweep),.87,5.);
+    vec3 a=textureLod(oldSky,previous,level.x).rgb;
+    vec3 b=textureLod(localSky,current,level.y).rgb;
+    vec3 reflected=mix(a,b,skyMix);
+    // Soft shoulder for the sun and small saturated fluorescent panels.
+    return reflected/(1.+.138*max(max(reflected.r,reflected.g),reflected.b));
+  }
+`
+const ripple=`
+  vec3 pos=(bodyToLocal*vec4(lacquerPoint,1.)).xyz;
+  vec3 nWorld=inverseTransformDirection(normal,viewMatrix);
+  vec3 nBody=mat3(bodyToLocal)*nWorld;
+  vec3 w=pow(abs(nBody),vec3(8.));
+  w/=max(.001,w.x+w.y+w.z);
+  vec4 bead=texture2D(droplets,pos.zy*1.81)*w.x
+      +texture2D(droplets,pos.xz*1.81)*w.y+texture2D(droplets,pos.xy*1.81)*w.z;
+  vec2 perturb=bead.rg-vec2(.50196);
+  vec3 micro=w.x*vec3(0.,perturb.y,perturb.x)
+    +w.y*vec3(perturb.x,0.,perturb.y)+w.z*vec3(perturb,0.);
+  float beadMask=bead.a*filmWater.x;
+  float flake=bead.b-.5;
+  vec3 warp=mat3(viewMatrix)*transpose(mat3(bodyToLocal))*micro;
+  clearcoatNormal=normalize(clearcoatNormal+warp*beadMask*.81);
+  roughnessFactor=clamp(roughnessFactor+.044*flake-.057*beadMask,.06,.66);
+  diffuseColor.rgb*=1.+.126*flake;
+`
+const reflections=`
+  vec3 R=inverseTransformDirection(reflect(-normalize(vViewPosition),clearcoatNormal),viewMatrix);
+
+  float cosine=clamp(dot(normalize(vViewPosition),clearcoatNormal),0.,1.);
+  float layer=polish*(.082+.64*pow(1.-cosine,4.1));
+  vec3 shine=localReflection(lacquerPoint,R,.96+material.roughness*1.8);
+  outgoingLight=mix(outgoingLight,shine,min(.92,layer+beadMask*.24));
+  // The directional sun is mathematically a point. Compress only extreme
+  // clear-coat peaks before mip generation. A subpixel glint must not light
+  // up the entire rear window via the low frequency bloom levels.
+  float peakLacquer=max(max(outgoingLight.r,outgoingLight.g),outgoingLight.b);
+  float excess=max(0.,peakLacquer-4.);
+  outgoingLight*=(4.+excess/(1.+.085*excess))/max(4.,peakLacquer);
+`
+
+export function finish(probe,weather){
+  const water=new T.Vector2()
+  const inverse=new T.Matrix4()
+  const uniforms={
+    ...(probe.uniforms||{localSky:{value:probe},oldSky:{value:probe},skyMix:{value:1},
+      probeCenter:{value:new T.Vector3()},oldCenter:{value:new T.Vector3()}}),
+    droplets:{value:waterBeads()},bodyToLocal:{value:inverse},filmWater:{value:water},
+    coatTravel:{value:new T.Vector3()}
+  }
+  const glass=new T.ShaderMaterial({
+    name:'Laminated glass',transparent:true,side:T.DoubleSide,depthWrite:false,forceSinglePass:false,
+    uniforms:{...uniforms},
+    vertexShader:`
+      attribute float outerPane;
+      varying float exterior;
+      varying vec3 lacquerPoint,glassNormal;
+      void main(){
+        exterior=outerPane;
+        glassNormal=normalize(transpose(mat3(viewMatrix))*normalMatrix*normal);
+        vec4 p=modelMatrix*vec4(position,1.);
+        lacquerPoint=p.xyz;
+        gl_Position=projectionMatrix*viewMatrix*p;
+      }`,
+    fragmentShader:surface+`
+      varying float exterior;
+      varying vec3 glassNormal;
+      void main(){
+        if(exterior<.5)discard;
+        vec3 V=normalize(cameraPosition-lacquerPoint);
+        vec3 N=normalize(glassNormal);
+        vec3 p=(bodyToLocal*vec4(lacquerPoint,1.)).xyz;
+        vec3 localN=mat3(bodyToLocal)*N;
+        float side=smoothstep(.26,.69,abs(localN.x));
+        #ifdef FLIP_SIDED
+          // A view through two windows also passes through the far pane.
+          // Preserve its transmission without reflecting the same sky twice.
+          float grazing=1.-min(1.,abs(dot(N,V)));
+          float absorb=.30+.17*side+.31*pow(grazing,3.);
+          gl_FragColor=vec4(.006,.011,.016,absorb);
+          return;
+        #endif
+        vec2 uv=mix(p.xz,p.zy,side)*1.86;
+        vec4 bead=texture2D(droplets,uv);
+        float wet=filmWater.x*bead.a;
+        vec2 bend=(bead.rg-.50196)*wet;
+        vec3 warp=mix(vec3(bend.x,0.,bend.y),vec3(0.,bend.y,bend.x),side);
+        N=normalize(N+.42*transpose(mat3(bodyToLocal))*warp);
+        float cosine=clamp(dot(N,V),0.,1.);
+        float fr=.052+.53*pow(1.-cosine,4.6);
+        float rear=smoothstep(.52,1.17,p.z);
+        float opacity=mix(.38,.59,max(side*.91,rear))+.29*fr;
+        vec3 shine=localReflection(lacquerPoint,reflect(-V,N),1.66);
+        shine/=1.+.083*max(max(shine.r,shine.g),shine.b);
+        vec3 tint=vec3(.006,.012,.017)+vec3(.009,.014,.019)*(1.-cosine);
+        gl_FragColor=vec4(tint+shine*(fr+.085*wet)/opacity,opacity);
+      }`
+  })
+  function lacquer(color,strength,roughness,metalness){
+    const material=new T.MeshPhysicalMaterial({color,metalness,roughness,clearcoat:.94,
+      clearcoatRoughness:.143,envMapIntensity:.21,side:T.DoubleSide})
+    material.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,uniforms,{polish:{value:strength}})
+      shader.vertexShader='varying vec3 lacquerPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nlacquerPoint=(modelMatrix*vec4(transformed,1.)).xyz;')
+      shader.fragmentShader=surface+shader.fragmentShader
+        .replace('#include <clearcoat_normal_fragment_maps>','#include <clearcoat_normal_fragment_maps>\n'+ripple)
+        .replace('#include <opaque_fragment>',reflections+'\n#include <opaque_fragment>')
+    }
+    return material
+  }
+  function wheel(material,rubber){
+    // The GLB uses near-black, fully metallic rims. A satin anodised surface
+    // catches coloured light from the appropriate side of the current street.
+    material.metalness=rubber?0:.76
+    material.roughness=rubber?.82:.91
+    if(rubber)material.color.setScalar(.72)
+    material.customProgramCacheKey=()=>rubber?'wheel-rubber':'wheel-gunmetal'
+    material.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,uniforms)
+      shader.vertexShader='varying vec3 lacquerPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nlacquerPoint=(modelMatrix*vec4(transformed,1.)).xyz;')
+      shader.fragmentShader=surface+shader.fragmentShader
+        .replace('#include <map_fragment>','#include <map_fragment>\n'+
+          (rubber?'diffuseColor.rgb+=vec3(.007);':'diffuseColor.rgb=diffuseColor.rgb*.82+vec3(.077,.071,.068);'))
+        .replace('#include <opaque_fragment>',`
+          vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+          float facing=1.-max(0.,dot(normalize(vViewPosition),normal));
+          vec3 environment=localReflection(lacquerPoint,ray,${rubber?'4.14':'2.95'});
+          float contact=smoothstep(.004,.24,lacquerPoint.y);
+          outgoingLight+=environment*contact*${rubber?
+            '(.013+.051*filmWater.x+.085*facing*facing)':
+            '(vec3(.174,.163,.153)+.16*facing*facing)'};
+          #include <opaque_fragment>
+        `)
+    }
+  }
+  return {
+    paint:lacquer(0xebece8,.91,.218,.25),
+    skirt:lacquer(0x15171c,.54,.354,.18),
+    glass,wheel,bodyToLocal:uniforms.bodyToLocal,
+    update(pose,dt,car){
+      inverse.copy(pose).invert()
+      const exposure=Math.min(.018,.64*dt)
+      uniforms.coatTravel.value.set((car?.vx||0)*exposure,0,(car?.vz||0)*exposure)
+      water.x=T.MathUtils.damp(water.x,.035*weather.wetness+.965*weather.glassWet,.76,dt)
+      water.y=weather.shelter
+    }
+  }
+}
