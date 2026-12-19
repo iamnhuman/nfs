@@ -27,7 +27,7 @@ for(const [key,file] of Object.entries({
 }
 maps.normal=maps.concreteNormal=maps.roughness=new T.Texture()
 makeRoad(scene,track,maps)
-buildHighway(scene,track,maps)
+buildHighway(scene,track,maps,{bake:true})
 addDocks(scene,track,maps.shutter)
 addSkyline(scene,null,maps)
 addDepot(scene,maps)

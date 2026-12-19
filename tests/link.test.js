@@ -1,0 +1,55 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync,statSync} from 'node:fs'
+import {loadImage} from '@napi-rs/canvas'
+import {LoadingManager} from 'three'
+import {mountAssets} from '../src/embedded.js'
+
+const read=path=>readFileSync(path,'utf8')
+const source=read('web/index.html')
+const page=read('play/site.html')
+const site='https://iamnhuman.github.io/nfs/'
+const rootMeta=html=>Object.fromEntries([...html.split('</head>')[0].matchAll(
+  /<meta (?:name|property)="([^"]+)" content="([^"]+)"/g)].map(m=>[m[1],m[2]]))
+
+test('sharing metadata is in the first response and uses a public JPEG with the declared dimensions',async()=>{
+  const tags=rootMeta(page)
+  assert.deepEqual(tags,rootMeta(source))
+  assert.ok(Buffer.byteLength(page)<16384)
+  assert.equal(tags['og:url'],site)
+  assert.equal(tags['og:type'],'website')
+  assert.equal(tags['twitter:card'],'summary_large_image')
+  assert.equal(tags['og:image:type'],'image/jpeg')
+  assert.match(tags['og:title'],/Bayside 86/)
+  assert.ok(tags['og:description']&&tags['og:image:alt'])
+  assert.equal(tags['twitter:image'],tags['og:image'])
+  const img=tags['og:image']
+  assert.ok(img.startsWith(site+'public/'))
+  const filename=img.slice(site.length)
+  assert.ok(statSync(filename).size<512*1024)
+  const pic=await loadImage(readFileSync(filename))
+  assert.equal(pic.width,Number(tags['og:image:width']))
+  assert.equal(pic.height,Number(tags['og:image:height']))
+  assert.ok(pic.width>=1200&&pic.height>=630)
+})
+test('HTML for Pages has the same controls, resolves within /nfs and links the standalone game code',()=>{
+  assert.match(page,/^---\nlayout: null\npermalink: \/index\.html\n---\n/)
+  assert.match(read('_config.yml'),/^  - index\.html$/m)
+  const ids=html=>[...html.matchAll(/\bid="(\w+)"/g)].map(m=>m[1])
+  assert.deepEqual(ids(page),ids(source))
+  for(const [,url] of page.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)){
+    const dest=new URL(url,site)
+    assert.ok(dest.href.startsWith(site))
+    assert.ok(statSync(dest.pathname.slice(5)).isFile())
+  }
+  assert.match(page,/src="\.\/play\/game\.js\?v=/)
+  const manager=new LoadingManager()
+  const publicRoot=page.match(/data-public-root="([^"]+)"/)[1]
+  for(const baseURI of [site,site+'?demo=lap',site+'index.html']){
+    const done=mountAssets({baseURI,documentElement:{dataset:{publicRoot}},querySelectorAll:()=>[]},manager)
+    assert.equal(manager.resolveURL('/assets/trueno.glb'),site+'public/assets/trueno.glb')
+    assert.equal(manager.resolveURL('blob:car'),'blob:car')
+    done()
+    assert.equal(manager.resolveURL('/assets/trueno.glb'),'/assets/trueno.glb')
+  }
+})

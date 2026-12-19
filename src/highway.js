@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { HALF_WIDTH as W,angleDiff } from './track.js'
 import { source } from './bake-layout.js'
+import { opticalLens } from './emitters.js'
 
 const V = (x,y,z)=>new T.Vector3(x,y,z)
 const at = (p, y, side=0, forward=0)=>V(p.x+Math.cos(p.heading)*side-Math.sin(p.heading)*forward,y,p.z-Math.sin(p.heading)*side-Math.cos(p.heading)*forward)
@@ -12,8 +13,9 @@ const light = (color,strength)=>new T.MeshBasicMaterial({color:new T.Color(color
 
 // Group identical construction elements into instance buffers. A bridge has
 // thousands of bolts, posts, expansion joints, reflectors and tension cables.
-function parts(scene) {
+function parts(scene,bake) {
   const box=new T.BoxGeometry(), rod=new T.CylinderGeometry(.5,.5,1,8)
+  const lens=new T.PlaneGeometry(1,1)
   const batches = new Map()
   function put(shape,mat,pos,scale,rot,shadow) {
     const key=shape.id+'-'+mat.id+'-'+shadow
@@ -30,7 +32,11 @@ function parts(scene) {
     },
     commit(){
       for(const {mat,shape,matrices,shadow} of batches.values()){
-        const m=new T.InstancedMesh(shape,mat,matrices.length)
+        // Retain the physical boxes in the offline GI scene. In the game
+        // each emitter uses an area-filtered diffuser in every camera.
+        const lit=!bake&&shape===box&&mat.isMeshBasicMaterial
+        const m=new T.InstancedMesh(lit?lens:shape,lit?opticalLens(mat.clone()):mat,matrices.length)
+        if(lit)m.renderOrder=-4
         matrices.forEach((matrix,i)=>m.setMatrixAt(i,matrix))
         m.castShadow=shadow
         m.receiveShadow=!mat.isMeshBasicMaterial
@@ -111,8 +117,8 @@ function barriers(scene,track,maps) {
   scene.add(mesh)
 }
 
-export function buildHighway(scene,track,maps){
-  const {box,beam,commit}=parts(scene)
+export function buildHighway(scene,track,maps,{bake=false}={}){
+  const {box,beam,commit}=parts(scene,bake)
   const steel=metal(0x89959c),dark=metal(0x383d43,.68,.35),rust=metal(0x983824,.62,.37)
   const cement=metal(0x948e86,.89,.03),cable=metal(0x9da9ab,.55,.27)
   const warm=light(0xffbe74,9),cold=light(0x9de3ff,6),red=light(0xff2913,5)

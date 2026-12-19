@@ -16,8 +16,13 @@ assert.ok(head.includes('<details class="credits">')&&head.includes('Martin Traf
 assert.ok(!/\b(?:src|href)="(?!data:|#)|@import|url\((?!["']?data:)/i.test(head))
 assert.ok(!/<script\b[^>]*\bsrc=/i.test(html))
 assert.equal(html.match(/<script>/g)?.length,1)
-const bundle=new Script(html.slice(html.indexOf('<script>')+8,html.lastIndexOf('</script>')),
-  {filename:'Bayside-86-offline.js'})
+const entry=html.slice(html.indexOf('<script>')+8,html.lastIndexOf('</script>'))
+const bundle=new Script(entry,{filename:'Bayside-86-offline.js'})
+assert.ok(entry===readFileSync('play/game.js','utf8'),'Hosted and offline game bundles differ')
+const live=readFileSync('play/site.html','utf8')
+const pages=process.argv.includes('--pages')
+const baseURI='https://iamnhuman.github.io/nfs/'
+const requested=new Set()
 const assets=[...html.matchAll(/<script data-bayside-asset="([\w.-]+)" type="([^"]+)">([^<]+)<\/script>/g)]
 const names=assets.map(match=>match[1])
 assert.deepEqual(names,readdirSync('public/assets').filter(s=>!s.startsWith('.')&&!s.endsWith('.txt')).sort())
@@ -30,6 +35,12 @@ globalThis.ProgressEvent??=class{constructor(type,init){Object.assign(this,{type
 const fetchBlob=globalThis.fetch
 globalThis.fetch=(resource,...opts)=>{
   const url=resource.url??String(resource)
+  if(pages&&url.startsWith(baseURI+'public/assets/')){
+    const path=url.slice(baseURI.length)
+    assert.ok(names.includes(path.split('/').at(-1)))
+    requested.add(path)
+    return Promise.resolve(new Response(readFileSync(path)))
+  }
   assert.ok(url.startsWith('blob:'),'Offline request outside HTML: '+url.slice(0,80))
   return fetchBlob(resource,...opts)
 }
@@ -59,14 +70,14 @@ await assert.rejects(fetch(probe))
 console.log('OK • Standalone JS, embedded fonts and credits,',names.length,'matching assets,',meshes,'car meshes, HDR, URL cleanup.')
 if(process.argv.includes('--gpu')){
   const {filmContext}=await import('./cinema/gl.mjs')
-  const w=640,h=360,gl=filmContext(w,h),events={},queue=[],data=nodes()
+  const w=640,h=360,gl=filmContext(w,h),events={},queue=[],data=pages?[]:nodes()
   function element(){
     const e=createCanvas(420,456)
     e.setAttribute=e.addEventListener=e.removeEventListener=e.blur=()=>{}
     e.style={};e.classList={toggle(){},add(){},remove(){}}
     return e
   }
-  const controls=Object.fromEntries([...head.matchAll(/\bid="(\w+)"/g)].map(m=>[m[1],element()]))
+  const controls=Object.fromEntries([...(pages?live:head).matchAll(/\bid="(\w+)"/g)].map(m=>[m[1],element()]))
   controls.rpm=element();controls.fuel=element()
   controls.world.getContext=name=>name==='webgl2'?gl:null
   // ImageLoader expects an img element. Use a CPU canvas whose pixels are
@@ -84,7 +95,8 @@ if(process.argv.includes('--gpu')){
     return c
   }
   Object.assign(globalThis,{
-    document:{addEventListener(){},createElement:element,createElementNS:(_,tag)=>tag==='img'?image():element(),
+    document:{baseURI,documentElement:{dataset:{publicRoot:pages?live.match(/data-public-root="([^"]+)"/)[1]:null}},
+      addEventListener(){},createElement:element,createElementNS:(_,tag)=>tag==='img'?image():element(),
       getElementById:id=>controls[id],querySelectorAll:q=>q==='script[data-bayside-asset]'?data:[]},
     window:{addEventListener:(name,fn)=>{events[name]=fn}},
     location:{search:''},localStorage:{getItem(){throw Error('Storage disabled')},setItem(){}},
@@ -101,11 +113,12 @@ if(process.argv.includes('--gpu')){
     else await new Promise(resolve=>setTimeout(resolve,10))
   }
   assert.ok(data.every(n=>n.removed),'Unconsumed assets')
+  if(pages)assert.equal(requested.size,names.length)
   assert.equal(controls.hud.hidden,false)
   events.keydown({code:'KeyW',target:{},preventDefault(){}})
   for(let i=0;i<42;i++)queue.shift()(now+=1000/60)
   assert.ok(+controls.speed.textContent>5,'No acceleration')
   gl.finish()
   assert.equal(gl.getError(),0)
-  console.log('OK • Local CGL, packaged entry, storage disabled, manual drive to',controls.speed.textContent,'km/h.')
+  console.log('OK • Local CGL,',pages?'Pages layout on mock origin,':'offline layout,','storage disabled, manual drive to',controls.speed.textContent,'km/h.')
 }

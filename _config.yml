@@ -1,0 +1,19 @@
+# Keep the self-contained game at the root of the Git checkout.
+# play/site.html owns /index.html in the Pages output only.
+exclude:
+  - index.html
+  - web
+  - src
+  - tools
+  - tests
+  - media
+  - node_modules
+  - dist
+  - README.md
+  - FILM.md
+  - ART.md
+  - TECHNIQUES.md
+  - RENDERING.md
+  - package.json
+  - package-lock.json
+  - vite.config.js

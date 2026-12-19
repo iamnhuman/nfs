@@ -4,6 +4,7 @@ import {build} from 'esbuild'
 import {readFileSync,writeFileSync,renameSync,readdirSync,mkdirSync} from 'node:fs'
 import {extname} from 'node:path'
 import {Script} from 'node:vm'
+import {createHash} from 'node:crypto'
 
 const directory='public/assets/'
 const types={'.png':'image/png','.jpg':'image/jpeg','.glb':'model/gltf-binary',
@@ -38,3 +39,18 @@ mkdirSync('.cache',{recursive:true})
 writeFileSync('.cache/bayside.generated.html',html)
 renameSync('.cache/bayside.generated.html','index.html')
 console.log('index.html • '+names.length+' original assets • '+(Buffer.byteLength(html)/1048576).toFixed(2)+' MiB')
+
+// Give preview crawlers and players a lightweight first response on GitHub
+// Pages. Jekyll publishes this document at the project root. The double-click
+// edition above stays independent of Pages, npm and the network.
+const version=str=>createHash('sha256').update(str).digest('hex').slice(0,12)
+const online=page.replace('<html lang=', '<html data-public-root="./public/" lang=')
+  .replace('href="/credits.txt"','href="./public/credits.txt"')
+  .replace('</head>','  <link rel="stylesheet" href="./play/game.css?v='+version(style)+'">\n</head>')
+  .replace('<script type="module" src="/src/main.js"></script>',
+    '<script src="./play/game.js?v='+version(script)+'"></script>')
+mkdirSync('play',{recursive:true})
+writeFileSync('play/game.css',style)
+writeFileSync('play/game.js',script)
+writeFileSync('play/site.html','---\nlayout: null\npermalink: /index.html\n---\n'+online)
+console.log('GitHub Pages • '+Buffer.byteLength(online)+' byte HTML • separate JS, styles and assets')

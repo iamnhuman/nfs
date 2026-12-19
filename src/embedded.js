@@ -5,6 +5,14 @@ import {DefaultLoadingManager} from 'three'
 // blob URLs on demand and let the usual Three.js loaders decode the assets.
 export function mountAssets(root=document,manager=DefaultLoadingManager){
   const nodes=root.querySelectorAll('script[data-bayside-asset]')
+  // The published game lives under a project subdirectory. Its small HTML
+  // references the same files as the dev server without embedding them.
+  const rootPath=root.documentElement?.dataset?.publicRoot
+  if(rootPath&&!nodes.length){
+    const path=new URL(rootPath,root.baseURI)
+    manager.setURLModifier(url=>url.startsWith('/assets/')?new URL(url.slice(1),path).href:url)
+    return ()=>manager.setURLModifier(undefined)
+  }
   if(!nodes.length)return
   const sources=new Map(),cache=new Map()
   for(const node of nodes){
