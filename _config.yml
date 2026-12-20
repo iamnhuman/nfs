@@ -3,6 +3,7 @@
 exclude:
   - index.html
   - web
+  - art
   - src
   - tools
   - tests

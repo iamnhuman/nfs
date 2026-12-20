@@ -1,14 +1,12 @@
 import * as T from 'three'
-import {hideMaterial,v} from './osteoderm.js'
-import {axialSkeleton,appendages,clawEnd} from './saurian.js'
+import {bindMinus} from './minus-model.js'
+import {hideMaterial} from './osteoderm.js'
 
-const up=v(0,1,0)
+const v=(x,y,z)=>new T.Vector3(x,y,z)
 const {smoothstep:smooth,clamp,lerp}=T.MathUtils
-const line=v(),tangent=v(),direction=v()
+const line=v(),tangent=v()
 const envelope=(a,from,peak,end,finish)=>smooth(a,from,peak)*(1-smooth(a,end,finish))
 
-// Two rigid links. A target outside the reach of the chain moves to the
-// nearest point on its workspace instead of stretching an elbow or a knee.
 export function joint(a,b,pole,r1,r2,out){
   line.subVectors(b,a)
   const d=Math.max(.0001,line.length())
@@ -18,138 +16,200 @@ export function joint(a,b,pole,r1,r2,out){
   tangent.copy(pole).addScaledVector(line,-pole.dot(line)).normalize()
   return out.copy(a).addScaledVector(line,along).addScaledVector(tangent,depth)
 }
-function segment(mesh,a,b){
-  mesh.position.copy(a)
-  mesh.quaternion.setFromUnitVectors(up,direction.subVectors(b,a).normalize())
-}
-function pose(upper,lower,a,b,pole,l1,l2,mid){
-  direction.subVectors(b,a)
-  const d=direction.length()
-  if(d>l1+l2-.08||d<Math.abs(l1-l2)+.1)b.copy(a).addScaledVector(direction,clamp(d,Math.abs(l1-l2)+.1,l1+l2-.08)/d)
-  joint(a,b,pole,l1,l2,mid)
-  segment(upper,a,mid)
-  segment(lower,mid,b)
-}
 
+// The pier is 4.7 m below road level. The left and right outer toe pads
+// really are slightly different on the supplied displaced surface.
 export const steps=[
-  {side:1,lift:.47,land:2.16,x:-53,z:-345},
-  {side:-1,lift:4.46,land:6.15,x:-108,z:-334},
-  {side:1,lift:8.2,land:10.44,x:-67,z:-333.5}
+  {side:1,lift:.47,land:2.16,x:-57,z:-342},
+  {side:-1,lift:4.46,land:6.15,x:-104.3,z:-341.6},
+  {side:1,lift:8.2,land:10.44,x:-69,z:-341.4}
 ]
 export function tread(side,t,ankle){
-  ankle.set(-85+side*13,-1.71,-363+side*5)
+  const y=(side===1?12.746425:12.63775)-4.7
+  ankle.set(-82+side*17,y,-360+side*2)
   let swing=0
   for(const step of steps){
     if(step.side!==side||t<step.lift)continue
     const f=smooth(t,step.lift,step.land)
     swing=4*f*(1-f)
-    ankle.set(lerp(ankle.x,step.x,f)+side*swing*2.53,-1.71+10.4*swing,lerp(ankle.z,step.z,f))
+    ankle.set(lerp(ankle.x,step.x,f)+side*swing*2.13,y+7.45*swing,lerp(ankle.z,step.z,f))
   }
   return swing
 }
 
-// Bone i is relative to the same undeformed longitudinal coordinate as
-// bone i+1. The centre of each section therefore meets the next one even
-// at full flexion. All driving curves are sampled at absolute event time.
-function spineDriver(skin,torso,head,jaw){
-  const local=new T.Quaternion()
-  const bones=skin.uniforms.spine.value
-  const q=new T.Quaternion(),e=new T.Euler(0,0,0,'YXZ'),at=v(),rest=v(),unit=v(1,1,1)
-  return (t,breath,look,yaw,roar,bow)=>{
-    // Propagate bends in the world frame. A dipping shoulder must not
-    // drive a distant tail section through the apron or into the towers.
-    local.copy(torso.quaternion).invert()
-    at.set(0,0,0)
-    for(let i=0;i<=16;i++){
-      const k=i/16
-      // The counterweight curves away from the pitching trunk. The
-      // travelling wave reaches its tip over two seconds after the pelvis.
-      const delay=t-2.52*k
-      const theta=.06+2.79*k+.22*yaw*(1-k)+.21*Math.sin(1.02*delay-.5)*(.38+k)
-      const pitch=-.62+1.66*k+(.062+.23*k)*Math.sin(delay*1.87-1.3)
-      q.setFromEuler(e.set(pitch,theta,.09*Math.sin(delay),'YXZ')).premultiply(local)
-      rest.set(0,0,7.2*i).applyQuaternion(q).add(at)
-      bones[i].compose(rest,q,unit)
-      at.add(direction.set(0,0,-7.2).applyQuaternion(q))
+const axis=v(),delta=v(),goal=v(),pivot=v(),turn=new T.Quaternion(),parentQ=new T.Quaternion()
+function rotateWorld(bone,q){
+  bone.parent.getWorldQuaternion(parentQ)
+  bone.quaternion.copy(parentQ.invert()).multiply(q)
+}
+// The bones have real off-axis pivots. Align each rest link from the supplied
+// skeleton (including the slight left-right asymmetry) instead of stretching it.
+function pointAt(bone,offset,dir,reference){
+  axis.copy(offset).normalize().applyQuaternion(reference)
+  turn.setFromUnitVectors(axis,dir.normalize()).multiply(reference)
+  rotateWorld(bone,turn)
+}
+function chain(a,b,c){
+  const l1=b.restOffset.length(),l2=c.restOffset.length(),reach=l1+l2-.13
+  const mid=v()
+  return {
+    reach,
+    aim(end,pole,ref,wrist){
+      a.getWorldPosition(pivot)
+      delta.subVectors(end,pivot)
+      const len=delta.length()
+      goal.copy(pivot).addScaledVector(delta,clamp(len,Math.abs(l1-l2)+.3,reach)/Math.max(len,1e-6))
+      joint(pivot,goal,pole,l1,l2,mid)
+      pointAt(a,b.restOffset,delta.subVectors(mid,pivot),ref)
+      pointAt(b,c.restOffset,delta.subVectors(goal,mid),ref)
+      rotateWorld(c,wrist)
     }
-    at.set(0,0,0)
-    for(let j=0;j<=6;j++){
-      const f=j/6
-      const pitch=.28+.82*f-.31*roar+.17*bow+.052*Math.sin(t*1.45-.65*f)
-      q.setFromEuler(e.set(pitch,look*f,-.22*look,'YXZ'))
-      rest.set(0,-4*j,0).applyQuaternion(q).add(at)
-      bones[17+j].compose(rest,q,unit)
-      if(j<6)at.add(direction.set(0,4,0).applyQuaternion(q))
-    }
-    head.position.copy(at)
-    head.rotation.set(-.068-.35*roar+.16*bow+.05*breath,
-      look+.12*Math.sin(t*.89),-.1*look+.059*Math.cos(.83*t),'YXZ')
-    jaw.rotation.x=.048+.033*Math.sin(t*1.71)+.59*roar+.093*bow
   }
 }
-export function addLeviathan(root,weather,maps,events){
-  const skin=hideMaterial(weather,maps.hide,events)
-  const {torso,head,jaw}=axialSkeleton(root,skin)
-  const {legs,arms}=appendages(root,skin,events)
-  const flex=spineDriver(skin,torso,head,jaw)
-  const mid=v(),anchor=v(),pole=v(),tip=v(),idle=v()
-  const torsoPoint=(x,y,z)=>anchor.set(x,y,z).applyQuaternion(torso.quaternion).add(torso.position)
-  // Track the major masses in world space for far-field contact shadows,
-  // outside the driver's orthographic shadow map.
+
+const rot=(q,x,y,z)=>q.setFromEuler(angles.set(x,y,z,'YXZ'))
+const angles=new T.Euler()
+function limb(b,s){
+  const get=id=>b[id+(s>0?'.L':'.R')]
+  const hip=get('leg'),shoulder=get('shoulder'),arm=get('arm'),hand=get('wrist')
+  return {s,get,hip,arm,shoulder,hand,
+    leg:chain(hip,get('knee'),get('ankle')),ankle:v(),
+    reach:chain(arm,get('elbow'),hand),
+    // Position of the lowest nail relative to the wrist, in bind space.
+    claw:s>0?v(-.06854,-4.52719,6.37501):v(.58244,-3.75912,7.62961)}
+}
+
+export function addLeviathan(root,weather,maps,events,compact=false){
+  const skin=hideMaterial(weather,maps,events)
+  const {model,byName:b}=bindMinus(maps.monster,skin,compact)
+  root.add(model)
+  const pelvis=b.lowerbody
+  const tail=Array.from({length:16},(_,j)=>b[j?'tail'+(j+1):'tail'])
+  const arms=[limb(b,1),limb(b,-1)]
+  const poseQ=new T.Quaternion(),reference=new T.Quaternion()
+  const a=v(),pole=v(),wrist=v(),idle=v()
   const masses=[
-    [torso,0,0,0,14],[torso,0,16,3,16.2],[torso,0,28,5.74,17],
-    [head,0,-7,-8,9.5],[head,0,1,1,10.8],[head,0,2,16,6.29],
-    [jaw,0,-1,7,6.44],[jaw,0,-1,19,4.01]]
-  for(const {s,upper,lower,palm} of arms)
-    masses.push([upper,0,6,0,7.3],[lower,0,5,0,5.88],[palm,0,-3,1,4.1],[torso,s*12,0,0,9.05])
+    [pelvis,0,0,-2,13.8],[b.upperbody2,0,2,0,13.2],[b.upperbody4,0,0,0,13.1],
+    [b.neck,0,2,0,9.3],[b.neck2,0,1,0,7.2],[b.head,0,0,4.6,5.05],
+    [b.head,0,-1.67,9,3.03],[b.jaw,0,-2.1,4,2.95]]
+  for(const {s,get} of arms)masses.push([get('arm'),s*2,-4,0,4.8],
+    [get('elbow'),0,-1,3,4.1],[get('wrist'),0,-1,2,2.4],[get('leg'),s*3,-5,0,10.1])
+
   return function move(t){
-    skin.uniforms.tide.value=t
-    const breath=Math.sin(t*1.43)
-    let yaw=0,lean=0,lift=0,dip=0,roar=0,step=0,stamp=0
+    const ui=skin.uniforms
+    ui.tide.value=t
+    const breath=Math.sin(t*1.43),turning=Math.sin(t*.87-.5)
+    let yaw=0,lean=0,lift=0,dip=0,roar=0,step=0,stamp=0,curl=0
     for(const ev of events){
-      const a=t-ev.at
-      const wind=envelope(a,-2.49,-.96,-.68,.07)
-      const strike=envelope(a,-.64,.16,.48,1.84)
-      yaw+=ev.side*(.61*envelope(a,-2.72,-1.28,.25,2.12)+.2*strike)
+      const p=t-ev.at
+      const wind=envelope(p,-2.49,-.96,-.68,.07)
+      const strike=envelope(p,-.64,.16,.48,1.84)
+      yaw+=ev.side*(.72*envelope(p,-2.72,-1.28,.25,2.12)+.2*strike)
       lean+=ev.side*(.72*wind-strike)
       lift+=wind
       dip+=strike
-      roar+=envelope(a,-2.36,-1.71,-.67,.14)*(1+.054*Math.sin(a*9.2))
+      roar+=envelope(p,-2.36,-1.71,-.67,.14)*(1+.054*Math.sin(p*9.2))
+      curl+=ev.side*envelope(p,-1.94,-.7,-.23,1.42)
     }
     for(const p of steps){
       step+=envelope(t,p.lift,p.lift+.54,p.land-.65,p.land)
       stamp+=envelope(t,p.land-.23,p.land+.09,p.land+.16,p.land+.73)
     }
-    const advance=smooth(t,.37,3.73)*11+smooth(t,4.2,7.7)*11+smooth(t,8.57,12.4)*10
-    const lateral=17*envelope(t,1.51,3.5,4.02,6.62)-12*envelope(t,4.91,6.86,8.37,11.3)
-    torso.position.set(-84+lateral+1.7*Math.sin(.92*t),30.2+1.14*breath+1.64*step+2.41*lift-4.11*dip-2.32*stamp,-364+advance)
-    const heading=.23+.43*yaw+.13*Math.cos(t*.63)
-    torso.rotation.set(.108+.152*dip-.119*lift+.03*breath,heading,.148*lean+.032*breath,'YXZ')
-    flex(t,breath,.39+.98*yaw,heading,roar,dip)
-    for(const {s,upper,lower,foot} of legs){
-      const swing=tread(s,t,foot.position)
-      foot.rotation.set(.39*swing,s*.21+.14,-s*.073*swing,'YXZ')
-      pose(upper,lower,torsoPoint(s*12.2,-1.79,-1.4),foot.position,pole.set(s*.49,.08,1),25,24,mid)
+    // The shorter release between the second hit and the final step turns
+    // the ridgeline toward the bridge before the head follows the car.
+    const release=envelope(t,7.58,8.41,8.97,10.31)
+    roar+=release*.87
+    const advance=smooth(t,.37,3.73)*10.4+smooth(t,4.2,7.7)*9.2+smooth(t,8.57,12.4)*3.3
+    const lateral=9.5*envelope(t,1.1,3.45,4.02,6.27)-7.8*envelope(t,4.94,6.86,8.37,11.3)
+    const heading=.078+.163*yaw+.044*Math.cos(t*.63)
+    pelvis.rotation.set(.035*dip-.024*lift+.008*breath,heading,.04*lean+.009*breath,'YXZ')
+    const x=-82+lateral+.76*Math.sin(.92*t),z=-362+advance
+    let height=38.38+.45*breath+.83*step+1.57*lift-3.32*dip-1.9*stamp
+    // Lower the sacrum when a stride would over-extend either planted leg.
+    // A smooth minimum prevents a snap as the load transfers between feet.
+    for(const limb of arms){
+      const {s,ankle,hip,leg}=limb
+      limb.swing=tread(s,t,ankle)
+      a.copy(hip.restOffset).applyQuaternion(pelvis.quaternion)
+      const horizontal=(a.x+x-ankle.x)**2+(a.z+z-ankle.z)**2
+      const max=ankle.y+Math.sqrt(Math.max(.01,leg.reach**2-horizontal))-a.y
+      height=.5*(height+max-Math.hypot(height-max,.98))
     }
-    for(const {s,action:ev,upper,lower,palm} of arms){
-      const a=t-ev.at,pre=envelope(a,-2.34,-.87,-.57,.01)
-      const reach=envelope(a,-2.07,-.25,.83,2.78)
-      const force=envelope(a,0,.46,.75,2.51)
+    pelvis.position.set(x,height,z).sub(pelvis.parent.rest)
+    for(const {s,leg,swing,ankle} of arms){
+      rot(poseQ,.156*swing,s*.079,-s*.045*swing)
+      leg.aim(ankle,pole.set(s*.59,.035,1),pelvis.quaternion,poseQ)
+    }
+
+    // Weight rolls from the pelvis through the chest before the neck catches
+    // up. Each layer is evaluated at absolute time for arbitrary replay seeks.
+    const bend=.194*dip-.162*lift+.024*breath+.037*stamp
+    const roll=.175*lean+.026*turning
+    const twist=.486*yaw+.083*turning+.087-.475*release
+    for(let j=0;j<4;j++){
+      const part=b[j?'upperbody'+(j+1):'upperbody'],f=.16+.06*j
+      part.rotation.set(f*bend,f*twist,f*roll,'YXZ')
+    }
+    const look=.153+.167*yaw+.108*Math.sin(.951*t-.58)-.25*release
+    b.neck.rotation.set(-.121*roar+.052*dip+.018*breath,look*.37,-.21*roll,'YXZ')
+    b.neck2.rotation.set(-.112*roar+.064*dip+.024*Math.sin(1.36*t-.42),look*.31,-.224*roll,'YXZ')
+    b.head.rotation.set(.124-.205*roar+.053*dip+.047*Math.sin(t*.95),look*.32-.19*yaw,
+      .038*Math.sin(.89*t)-.081*curl,'YXZ')
+    b.jaw.rotation.x=.021+.031*Math.sin(t*1.85)+.564*roar+.062*dip
+    b.tongue.rotation.x=-.156*roar+.027*Math.sin(3.6*t)
+    b.tongue2.rotation.x=-.18*roar+.075*Math.sin(5.12*t)
+    const blink=envelope(t,.69,.78,.815,.96)+envelope(t,4.06,4.15,4.21,4.38)+
+      envelope(t,7.34,7.41,7.46,7.61)+envelope(t%6.79,5.04,5.11,5.16,5.3)
+    ui.roar.value=roar
+    for(const {s,get,reach,arm,shoulder,claw} of arms){
+      const ev=events[s>0?0:1],p=t-ev.at
+      const wind=envelope(p,-2.04,-.78,-.59,.005)
+      const strike=envelope(p,-2.42,-.23,.58,2.67)
+      const force=envelope(p,.0,.38,.64,1.95)
       const sway=Math.sin(t*.79+2*s)
-      const shoulder=torsoPoint(s*16.76,28.25,6.12)
-      idle.set(s*(8.3+sway*3),-22.3+1.39*sway,17.21+3.9*sway).applyQuaternion(torso.quaternion).add(shoulder)
-      palm.rotation.set(-.45+.42*reach-.7*pre+.285*force,s*(.2-.17*reach),s*(-.18+.16*reach+.53*pre),'YXZ')
-      tip.fromArray(clawEnd).applyQuaternion(palm.quaternion)
-      palm.position.set(ev.x+s*2.6*pre,ev.h-2.16+19.1*pre-13.5*force,ev.z-7.28*pre+4.1*force)
-        .sub(tip).lerp(idle,1-reach)
-      pose(upper,lower,shoulder,palm.position,pole.set(s*.77,-.32+.81*pre,-.89),25.8,23.3,mid)
+      get('eye').rotation.set(.083+.034*turning,-s*.092-.13*curl,0)
+      get('eyelid').rotation.x=.48*blink+.056*dip
+      get('eyelid2').rotation.x=-.29*blink
+      get('eyebrow').rotation.z=-s*(.078+.155*roar)
+      get('eyebrow2').rotation.z=-s*.075*dip
+      shoulder.rotation.set(-.21*wind,.32*s*strike,.255*s*wind-.13*s*force,'YXZ')
+      arm.getWorldPosition(a)
+      shoulder.getWorldQuaternion(reference)
+      idle.set(s*(8.68+sway*1.72),-14.47+1.42*sway,10.91+2.3*sway).applyQuaternion(reference).add(a)
+      // A power stroke hooks the inner roof edge. The flexing finger bones
+      // close on the follow-through, once the panel has started to shear.
+      rot(poseQ,.056+.4*strike-.49*wind+.279*force,s*(.13+.514*strike),s*(-.12+.28*wind))
+      wrist.set(ev.x-s*7.75-s*8.2*wind,ev.h-1.28+19.8*wind-10.6*force,ev.z-6.6-9.4*wind+1.8*force)
+        .sub(a.copy(claw).applyQuaternion(poseQ)).lerp(idle,1-strike)
+      pole.set(s*.92,-.44+.91*wind,-.73)
+      reach.aim(wrist,pole,reference,poseQ)
+      const grip=.087*(1-strike)+.36*force-.102*wind
+      for(const finger of ['fore','middle','third']){
+        get(finger+'1').rotation.x=grip
+        get(finger+'2').rotation.z=-s*grip*.61
+      }
+      get('thumb').rotation.y=s*grip*.75
     }
-    torso.updateWorldMatrix(true,true)
+
+    // The sixteen imported tail pivots follow a delayed travelling wave.
+    // Apply in a gravity frame so a low shoulder never drives the tip into
+    // the quay. Dorsals remain attached to their own authored parent bones.
+    for(let i=0;i<tail.length;i++){
+      const k=i/15,delay=t-2.37*k
+      const theta=.083+3.67*k+.074*Math.sin(delay*1.38-.5)+.13*yaw*(1-k)
+      const clearance=(1.-smooth(k,.17,.47))*Math.max(0,39.35-height)*.0308
+      const pitch=.046+clearance+.62*k*k+(.022+.12*k)*Math.sin(delay*1.87-1.3)+.039*stamp
+      rotateWorld(tail[i],rot(poseQ,pitch,theta,.052*Math.sin(delay),'YXZ'))
+    }
+    for(let j=1;j<16;j++){
+      const plate=b[j===1?'spine':'spine'+j]
+      if(plate)plate.rotation.x=-(.022+.066*roar)*Math.sin(2.12*t-j*.35)
+    }
+    root.updateWorldMatrix(true,true)
     for(let i=0;i<masses.length;i++){
-      const [bone,x,y,z,r]=masses[i]
-      if(bone.parent===root&&bone!==torso)bone.updateWorldMatrix(false,false)
-      const p=anchor.set(x,y,z).applyMatrix4(bone.matrixWorld)
-      skin.uniforms.bulk.value[i].set(p.x,p.y,p.z,r)
+      const [bone,u,h,w,r]=masses[i]
+      a.set(u,h,w).applyMatrix4(bone.matrixWorld)
+      ui.bulk.value[i].set(a.x,a.y,a.z,r)
     }
   }
 }

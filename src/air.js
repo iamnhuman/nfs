@@ -2,6 +2,7 @@ import * as T from 'three'
 import {AIR,LIGHT} from './bake-layout.js'
 import {seeded} from './structure.js'
 import {sun} from './light.js'
+import {ashMarch} from './ash.js'
 
 export const screenVertex=`
   varying vec2 st;
@@ -70,6 +71,7 @@ function vortices(){
 export const upsample=`
   uniform sampler2D fogLight;
   uniform vec2 volumeSize;
+  uniform bool ashLive;
   vec4 gatherAir(vec2 uv,float z){
     vec2 pixel=uv*volumeSize-.5;
     vec2 base=floor(pixel+.5);
@@ -79,12 +81,14 @@ export const upsample=`
       vec2 d=vec2(float(i%3),float(i/3))-1.;
       vec2 diff=base+d-pixel;
       vec2 p=(base+d+.5)/volumeSize;
-      float distanceError=abs(min(linearZ(p),62.)-min(z,62.));
+      float z2=linearZ(p);
+      float distanceError=abs(min(z2,62.)-min(z,62.));
+      if(ashLive)distanceError+=min(48.,abs(max(z2,62.)-max(z,62.))/16.);
       float w=exp(-1.08*dot(diff,diff))/(1.+distanceError*distanceError*6.);
       acc+=w*texture2D(fogLight,p);
       sum+=w;
     }
-    return acc/max(sum,.00001);
+    return acc/max(sum,.000000001);
   }
 `
 
@@ -112,6 +116,7 @@ const shader=`
     float d=1.+g*g-2.*g*cosTheta;
     return .07957747*(1.-g*g)/(d*sqrt(d));
   }
+  ${ashMarch}
   float visibility(vec3 coord,float farVisibility){
     vec3 limit=.5-abs(coord-.5);
     float edge=min(min(limit.x,limit.y),limit.z);
@@ -225,11 +230,12 @@ const shader=`
       sum+=incident*trans*(1.-atten)*.76;
       trans*=atten;
     }
+    quarry(sum,trans,dir,distanceToEye,jitter);
     gl_FragColor=vec4(sum,trans);
   }
 `
 
-export function atmosphere(type,weather,key,depth,volume,mist){
+export function atmosphere(type,weather,key,depth,volume,mist,dust){
   const result=new T.WebGLRenderTarget(2,2,{type,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
   const scene=new T.Scene()
   const u={
@@ -237,7 +243,7 @@ export function atmosphere(type,weather,key,depth,volume,mist){
     sunDepth:{value:null},sunMatrix:{value:key.shadow.matrix},eye:{value:new T.Vector3()},
     sun:{value:sun},origin:{value:new T.Vector3(...AIR.base)},extent:{value:new T.Vector3(...AIR.span)},
     rayBasis:{value:new T.Matrix4()},motor:{value:new T.Vector4()},electric:{value:1},
-    conditions:weather.uniform,time:{value:0},slices:{value:32},sampleShift:{value:0},...mist.uniforms
+    conditions:weather.uniform,time:{value:0},slices:{value:32},sampleShift:{value:0},...mist.uniforms,...dust.uniforms
   }
   const material=new T.ShaderMaterial({
     name:'Sun shafts and local scattering',uniforms:u,depthWrite:false,depthTest:false,
@@ -246,7 +252,7 @@ export function atmosphere(type,weather,key,depth,volume,mist){
   scene.add(new T.Mesh(new T.PlaneGeometry(2,2),material))
   const dims=new T.Vector2()
   return {
-    uniforms:{fogLight:{value:result.texture},volumeSize:{value:dims}},
+    uniforms:{fogLight:{value:result.texture},volumeSize:{value:dims},ashLive:u.ashLive},
     resize(w,h,fine){
       const scale=fine?Math.min(.42,Math.sqrt(272000/(w*h))):.247
       dims.set(Math.ceil(w*scale),Math.ceil(h*scale))

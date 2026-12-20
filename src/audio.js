@@ -221,9 +221,16 @@ export class DriveAudio {
     this.burst(t+.061,510,109,.43,.55*volume)
   }
 
-  bellow(volume) {
+  bellow(volume,release=false) {
     if (!this.ctx || this.paused || this.muted) return
     const t = this.ctx.currentTime
+    if(release){
+      this.burst(t,64,27,2.52,.43*volume,true)
+      this.burst(t+.046,830,148,2.2,2.84*volume)
+      this.burst(t+.16,118,43,1.98,.26*volume,true)
+      this.burst(t+.37,414,62,1.94,1.5*volume)
+      return
+    }
     // A broad resonant throat with detuned lower partials.
     for (const [delay, pitch, gain] of [[0,89,.16],[.062,102,.105],[.18,156,.059]]) {
       this.burst(t+delay,pitch,pitch*.48,2.61,.76*gain*volume,true)
@@ -312,7 +319,7 @@ export class DriveAudio {
       const approach=(this.lastTrain-distance)/Math.max(.01,dt)
       const pitch=this.lastTrain ? 343/(343-Math.max(-65,Math.min(65,approach))) : 1
       this.lastTrain=distance
-      const volume=clamp((103-distance)/91)**2
+      const volume=clamp((103-distance)/91)**2*clamp((train.speed??12)/8)
       this.trainPan.pan.setTargetAtTime(pan(dx,dz,distance),t,.057)
       this.flange(t,1623*pitch,.125*volume,pitch)
       this.rail(t,367*pitch,.76*volume*(.77+.23*Math.cos(49*t)),pitch)

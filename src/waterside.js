@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {periodicCoverage} from './coverage.js'
 import {tenements} from './tenements.js'
 import {arcade} from './arcade.js'
 import {source} from './bake-layout.js'
@@ -108,14 +109,14 @@ function cladding(){
     shader.uniforms.pitting={value:m.userData.surface}
     shader.vertexShader='varying vec3 facadePos;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nfacadePos=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;')
-    shader.fragmentShader='uniform sampler2D pitting; varying vec3 facadePos;\n'+shader.fragmentShader
+    shader.fragmentShader=periodicCoverage+'uniform sampler2D pitting; varying vec3 facadePos;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',`
         #include <map_fragment>
         vec2 pos=vec2(facadePos.x+.71*facadePos.z,facadePos.y);
         float g=texture2D(pitting,pos*vec2(.22,.114)).g;
         float drip=texture2D(pitting,pos*vec2(.334,.019)).g;
-        vec2 joints=abs(fract(pos*vec2(3.74,6.2))-.5);
-        float line=smoothstep(.424,.49,max(joints.x,joints.y));
+        vec2 joints=pos*vec2(3.74,6.2);
+        float line=jointGrid(joints,fwidth(joints),.086,.055);
         diffuseColor.rgb*=clamp(.44+g*.84+drip*.28,.34,1.21)*(1.-.25*line);
       `)
   }

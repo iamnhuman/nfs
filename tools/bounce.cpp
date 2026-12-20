@@ -315,8 +315,12 @@ template<class F>void parallel(int jobs,int threads,F fun){
 }
 #include "vehicle-light.hpp"
 #include "city-light.hpp"
+#include "sightlines.hpp"
+#include "yard-light.hpp"
 
 int main(int argc,char** argv){
+    if(argc==6&&string(argv[1])=="--creature")
+        return bakeVehicle(argv[2],argv[3],max(1,atoi(argv[4])),max(1,atoi(argv[5])),true);
     if(argc==6&&string(argv[1])=="--vehicle")
         return bakeVehicle(argv[2],argv[3],max(1,atoi(argv[4])),max(1,atoi(argv[5])));
     if(argc!=5)throw runtime_error("usage: bounce scene.bin out.bin samples threads");
@@ -355,8 +359,14 @@ int main(int argc,char** argv){
         if(dot(s.n,s.n)>.1f)throw runtime_error("Overlapping steel chart");
         s.p={get(),get(),get()};s.n={get(),get(),get()};
     }
+    if(getenv("SURVEY_ROUTE")){survey(world,center,threads);return 0;}
     world.prepare();
     cout<<"BVH with "<<world.bvh.nodes.size()<<" nodes, "<<lights<<" sources, "<<seconds()<<" s"<<endl;
+    if(const char* path=getenv("YARD_FILE")){
+        const char* samples=getenv("YARD_SAMPLES");
+        bakeYard(path,world,samples?max(1,atoi(samples)):spp,threads);
+        if(getenv("ONLY_YARD"))return 0;
+    }
     if(const char* path=getenv("CITY_FILE")){
         const char* samples=getenv("CITY_SAMPLES");
         bakeCity(in,path,world,samples?max(1,atoi(samples)):384,threads);

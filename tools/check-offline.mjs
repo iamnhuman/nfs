@@ -51,7 +51,7 @@ for(const name of names){
   const path='/assets/'+name
   const bytes=Buffer.from(await file.loadAsync(path))
   assert.ok(bytes.equals(readFileSync('public'+path)),name+' differs from the source file')
-  if(/\.(jpg|png)$/.test(name)){
+  if(/\.(jpg|png|webp)$/.test(name)){
     const image=await loadImage(bytes)
     assert.ok(image.width>0&&image.height>0,name)
   }

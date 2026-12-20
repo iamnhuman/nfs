@@ -7,7 +7,7 @@ import {Script} from 'node:vm'
 import {createHash} from 'node:crypto'
 
 const directory='public/assets/'
-const types={'.png':'image/png','.jpg':'image/jpeg','.glb':'model/gltf-binary',
+const types={'.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.glb':'model/gltf-binary',
   '.bin':'application/octet-stream','.hdr':'image/vnd.radiance'}
 const names=readdirSync(directory).filter(s=>types[extname(s)]).sort()
 const {outputFiles,metafile}=await build({
@@ -44,7 +44,7 @@ console.log('index.html • '+names.length+' original assets • '+(Buffer.byteL
 // Pages. Jekyll publishes this document at the project root. The double-click
 // edition above stays independent of Pages, npm and the network.
 const version=str=>createHash('sha256').update(str).digest('hex').slice(0,12)
-const lights=version(Buffer.concat(['irradiance','air','trueno-light','city-light'].map(n=>readFileSync(directory+n+'.bin'))))
+const lights=version(Buffer.concat(['irradiance','air','trueno-light','city-light','minus','yard-light','collapse'].map(n=>readFileSync(directory+n+'.bin'))))
 const online=page.replace('<html lang=', '<html data-public-root="./public/" data-light-version="'+lights+'" lang=')
   .replace('href="/credits.txt"','href="./public/credits.txt"')
   .replace('</head>','  <link rel="stylesheet" href="./play/game.css?v='+version(style)+'">\n</head>')

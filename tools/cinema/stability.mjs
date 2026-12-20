@@ -99,54 +99,83 @@ export function stability(w,h,span,initial){
   }
 }
 
-// Fixed-world points on the straight ahead of the car. Limit the sample
+// World-locked points on the complete driving ribbon. Limit the sample
 // to visible side strips, away from the silhouette of the chase car and
 // the road edges. A three-frame extremum is a proxy for sparkle; a real
 // reflected highlight passing over a wet patch can also produce one.
 export function roadMotion(director,w,h){
-  let camera
+  let camera,track,body
   const previous=director.frame
   director.frame=function(state){
-    camera=state.camera
+    camera=state.camera;track=state.track;body=state.toyota.cabinPose
     return previous.call(this,state)
   }
-  const samples=[]
-  for(let s=50;s<=339;s+=.26)for(const side of [-1,1]){
-    for(const x of [3.5,4.13,4.96,5.69,6.38,7.14,7.93,8.44])
-      samples.push(new Vector3(side*x,.01,186-s))
+  const vp=new Matrix4(),point=new Vector3(),forward=new Vector3()
+  const samples=[],sides=[-8.44,-7.93,-7.14,-6.38,-5.69,-4.96,-4.13,-3.5,3.5,4.13,4.96,5.69,6.38,7.14,7.93,8.44]
+  // Only initialise the footprint of the selected shot. Fixed station ids
+  // survive the finish seam and all camera turns. An epoch excludes samples
+  // that went out of view, including the first two frames after re-entry.
+  let interval=0,stations=0,epoch=0
+  function row(i){
+    const m=i*interval
+    return sides.map(side=>{
+      const {x,z}=track.at(m,side)
+      return {pos:new Vector3(x,.01,z),a:-1,b:-1,seen:-1}
+    })
   }
-  const vp=new Matrix4(),point=new Vector3()
-  let prev=new Float32Array(samples.length).fill(-1),mid=prev.slice(),next=prev.slice()
   const luma=(p,i)=>p[i]*.2126+p[i+1]*.7152+p[i+2]*.0722
   const hist=new Uint32Array(256)
   let count=0,sum=0,flashes=0,frames=0,worst=0
   function measure(bytes){
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     let visible=0,c=0
-    for(let j=0;j<samples.length;j++){
-      next[j]=-1
-      const p=samples[j]
-      if(p.z>camera.position.z-10||p.z<camera.position.z-40)continue
-      point.copy(p).applyMatrix4(vp)
-      if(Math.abs(point.x)>.94||Math.abs(point.x)<.187||point.y<-.93||point.y>-.02)continue
-      const x=(point.x*.5+.5)*w-.5,y=(point.y*.5+.5)*h-.5
-      const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy
-      const a=(ix+w*iy)*4,b=a+w*4
-      next[j]=(1-fy)*((1-fx)*luma(bytes,a)+fx*luma(bytes,a+4))+
-        fy*((1-fx)*luma(bytes,b)+fx*luma(bytes,b+4))
-      if(prev[j]<0||mid[j]<0)continue
-      const n=pulse(prev[j],mid[j],next[j])
-      hist[Math.round(n)]++
-      count++;sum+=n;visible++
-      if(n>20){flashes++;c++}
+    if(!stations){
+      stations=Math.ceil(track.length/.26)
+      interval=track.length/stations
+    }
+    epoch++
+    const index=Math.floor(track.nearest(camera.position.x,camera.position.z).m/interval)
+    camera.getWorldDirection(forward)
+    // The horizon moves up as the suspension and camera pitch change.
+    // Exclude the projected hull, rather than assuming the same screen
+    // rectangle through every bend and under every bridge.
+    let left=1,right=-1,roof=-1
+    for(const x of [-.98,.98])for(const y of [0,1.39])for(const z of [-2.11,2.11]){
+      point.set(x,y,z).applyMatrix4(body).applyMatrix4(vp)
+      left=Math.min(left,point.x)
+      right=Math.max(right,point.x)
+      roof=Math.max(roof,point.y)
+    }
+    for(let j=-8;j<=216;j++){
+      const id=(index+j+stations)%stations
+      for(const sample of (samples[id]??=row(id))){
+        const p=sample.pos
+        const z=point.subVectors(p,camera.position).dot(forward)
+        if(z<9||z>31)continue
+        point.copy(p).applyMatrix4(vp)
+        if(Math.abs(point.x)>.94||point.y<-.93||point.y>.54)continue
+        if(point.x>left-.026&&point.x<right+.026&&point.y<roof+.026)continue
+        const x=(point.x*.5+.5)*w-.5,y=(point.y*.5+.5)*h-.5
+        const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy
+        const a=(ix+w*iy)*4,b=a+w*4
+        const light=(1-fy)*((1-fx)*luma(bytes,a)+fx*luma(bytes,a+4))+
+          fy*((1-fx)*luma(bytes,b)+fx*luma(bytes,b+4))
+        const n=sample.a<0||sample.seen!==epoch-1?-1:pulse(sample.a,sample.b,light)
+        sample.a=sample.seen===epoch-1?sample.b:-1
+        sample.b=light
+        sample.seen=epoch
+        if(n<0)continue
+        hist[Math.round(n)]++
+        count++;sum+=n;visible++
+        if(n>20){flashes++;c++}
+      }
     }
     if(visible>40){frames++;worst=Math.max(worst,c/visible)}
-    const scratch=prev;prev=mid;mid=next;next=scratch
   }
   function report(){
     let hits=0
     const p95=hist.findIndex(n=>(hits+=n)>=.95*count)
-    if(!frames)throw Error('No road points. Use --positions=4.4,7.3')
+    if(!frames)throw Error('No road points in the chase view')
     console.log('Road • '+count+' triples • mean pulse '+(sum/count).toFixed(3)+
       ' • p95 '+p95+' • >20 '+(100*flashes/count).toFixed(3)+'% • peak '+(100*worst).toFixed(3)+'%')
     return {count,p95,flashes,worst}

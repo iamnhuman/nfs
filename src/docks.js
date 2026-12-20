@@ -1,10 +1,17 @@
 import * as THREE from 'three';
+import {shipyard} from './shipyard.js'
+import {portGlass} from './port-glass.js'
+import {pier,reservoir} from './terminals.js'
+import {patina} from './bridge-materials.js'
+import {operations} from './operations.js'
+import {fittings} from './ship-fittings.js'
+import {freighter as buildFreighter} from './freighter.js'
 import {estuary,marineHaze} from './estuary.js';
 
 // Quayside coordinates in metres, with the bridge deck as the vertical datum.
 const quay = -4.5;
 const steel = 0x3f4951, slate = 0x26323b, rubber = 0x171f25, alloy = 0x858e91;
-const chalk = 0xdddcd2, vermilion = 0xc44426, warning = 0xe3a22f, glass = 0x1c333e;
+const chalk = 0xdddcd2, vermilion = 0xc44426, warning = 0xe3a22f;
 const sodium = 0xffad53, fluorescent = 0xdaf4ff, beacon = 0xff2610;
 const up = new THREE.Vector3(0, 1, 0);
 
@@ -120,12 +127,20 @@ export function addDocks(scene, _track, maps, weather) {
   const group = new THREE.Group();
   group.name = 'Port';
   const waterfront = estuary(group, maps, weather);
+  const yard=shipyard(scene,group,maps,weather)
+  const equipment=yard.plates('Port / rails, reliefs and service hatches')
+  const windows=yard.plates('Port / inset windows',maps.portWindows||portGlass(maps,weather))
+  const fit=fittings(yard,equipment,windows)
+  const terminalDetails=operations(yard,fit,windows)
   const random = seeded(971);
   const batches = [];
   const cube = new THREE.BoxGeometry(1, 1, 1);
   const upright = new THREE.CylinderGeometry(.5, .5, 1, 24);
   const sheet = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const metal = new THREE.MeshStandardMaterial({ roughness: .64, metalness: .28 });
+  const metal = new THREE.MeshStandardMaterial({ name:'Zinc and riveted port steel',roughness: .64, metalness: .28 });
+  patina(metal,maps.bridge,0)
+  // These have mixed cylindrical and box instances with dedicated port lighting.
+  delete metal.userData.structural
   const painted = new THREE.MeshStandardMaterial({ map: shutterTexture, roughness: .7, metalness: .19 });
   painted.color.setRGB(1.74, 1.83, 1.85);
   marineHaze(metal);
@@ -198,26 +213,7 @@ export function addDocks(scene, _track, maps, weather) {
     }
   }
 
-  function buildQuay(x0, x1, z0, z1) {
-    const x = (x0 + x1) * .5, z = (z0 + z1) * .5, w = x1 - x0, d = z1 - z0;
-    box(0x525458, x, quay - 2.2, z, w, 4.4, d);
-    for (const edge of [x0, x1]) {
-      box(alloy, edge, quay - .3, z, 1.4, .6, d);
-      for (let s = z0 + 4; s < z1 - 2; s += 9) {
-        box(rubber, edge, quay - 1.7, s, 2.2, 2.7, 1.45);
-        box(warning, edge, quay - .23, s, 1.55, .48, 2.6);
-        box(steel, edge, quay + .3, s, .48, .6, .58);
-        box(warning, edge, quay + .68, s, .64, .17, .78);
-      }
-    }
-    for (const edge of [z0, z1]) {
-      box(alloy, x, quay - .25, edge, w, .5, 1.35);
-      for (let t = x0 + 4; t < x1 - 2; t += 10) {
-        box(rubber, t, quay - 1.7, edge, 1.5, 2.7, 2.2);
-        box(warning, t, quay - .23, edge, 2.6, .48, 1.55);
-      }
-    }
-  }
+  const buildQuay=(x0,x1,z0,z1)=>pier(yard,fit,x0,x1,z0,z1)
 
   // Rail-mounted ship-to-shore gantry. The outer jib folds up for taller ships.
   function gantry(z, lift, trolley, loadHeight) {
@@ -287,18 +283,13 @@ export function addDocks(scene, _track, maps, weather) {
     clad(chalk, 110, deck + 5.65, z, 17, 5.8, 8.9);
     box(steel, 110, deck + 8.56, z, 17.8, .48, 9.8);
     for (const s of [-1, 1]) {
-      box(glass, 110, deck + 6.44, z + s * 4.49, 15.7, 1.5, .12);
-      for (let j = -3; j <= 3; j++) {
-        box(alloy, 110 + j * 2.17, deck + 6.44, z + s * 4.58, .12, 1.57, .13);
-      }
       box(chalk, 101.7, 15, z + s * 6.8, .15, 33, .15);
       box(chalk, 100.8, 15, z + s * 6.8, .15, 33, .15);
       for (let j = 0; j < 44; j++) box(alloy, 101.25, -1 + j * .74, z + s * 6.8, .94, .13, .1);
     }
     box(steel, 122, deck - 2.8, z, 8, 5.6, 8.8);
     box(chalk, trolley, deck - 1.12, z, 7.1, 1.8, 12.5);
-    box(chalk, trolley, deck - 3.54, z + 5.64, 3.62, 3.24, 3.28);
-    box(glass, trolley, deck - 3.45, z + 5.64, 3.76, 2.12, 3.39);
+    terminalDetails.crane(z,trolley,deck,light)
     for (const side of [-1, 1]) {
       for (const end of [-1, 1]) {
         beam(rubber, trolley + side * 2.24, deck - 2, z + end * 4.1,
@@ -338,8 +329,7 @@ export function addDocks(scene, _track, maps, weather) {
         box(steel, edge, quay + 5.5, z + p, .68, .33, 7.2);
         light(sodium, edge, quay + 5.22, z + p, .56, .21, 2.6);
         if (h >= 10) {
-          box(glass, edge, roof - 3.22, z + p, .25, 1.93, 8.7);
-          if (random() > .64) light(fluorescent, edge + s * .17, roof - 3.22, z + p, .16, 1.75, 2, .86);
+          terminalDetails.freight(edge,z+p,s,roof,random()>.64,Math.round((p+d/2-4)/9))
         }
         box(alloy, edge, quay + h / 2, z + p - 4, .66, h, .42);
         if (s === -1) spill(edge - 3, z + p, 9, 11);
@@ -353,90 +343,18 @@ export function addDocks(scene, _track, maps, weather) {
 
   function freighter() {
     const x = 43, deck = -1.7;
-    const hull = new THREE.Shape();
-    hull.moveTo(-12, 109);
-    hull.lineTo(-13.5, 91);
-    hull.lineTo(-13.5, -51);
-    hull.quadraticCurveTo(-13.5, -76, 0, -88);
-    hull.quadraticCurveTo(13.5, -76, 13.5, -51);
-    hull.lineTo(13.5, 91);
-    hull.lineTo(12, 109);
-    hull.closePath();
-    const body = new THREE.ExtrudeGeometry(hull, {
-      depth: 7.4, bevelSegments: 2, bevelThickness: .24, bevelSize: .34
-    }).rotateX(-Math.PI / 2);
-    const shell = new THREE.Mesh(body, new THREE.MeshStandardMaterial({
-      color: 0x203241, roughness: .61, metalness: .32,
-    }));
-    shell.name = 'Container ship';
-    shell.position.set(x, deck - 7.65, 0);
-    group.add(shell);
-
-    // The engine room and navigation bridge sit aft of the container bays.
-    box(chalk, x, deck + 8.5, -87, 17, 17, 14);
-    box(chalk, x, deck + 17.6, -85, 25.2, 3.7, 10);
-    box(steel, x, deck + 19.58, -85, 26.2, .56, 10.8);
-    box(glass, x, deck + 17.78, -85, 25.45, 1.75, 10.23);
-    for (let i = -6; i <= 6; i++) {
-      box(chalk, x + i * 2, deck + 17.78, -79.84, .14, 1.78, .2);
-      if (i % 3 === 0) light(sodium, x + i * 2 + 1, deck + 17.78, -79.86, 1.68, 1.57, .13, .7);
-    }
-    for (let i = 1; i < 6; i++) {
-      box(alloy, x, deck + i * 3, -87, 20, .3, 16);
-      for (let j = -3; j <= 3; j++) {
-        box(glass, x + j * 2.3, deck + i * 3 - 1.1, -80, 1.1, 1, .17);
-        box(glass, x, deck + i * 3 - 1.1, -87 + j * 2, 17.16, .82, .95);
-      }
-    }
-    box(alloy, x, deck + 25, -85, .42, 11, .42);
-    for (const h of [21, 24, 26]) box(chalk, x, deck + h, -85, 31 - h, .26, .26);
-    light(beacon, x, deck + 30.5, -85, .44, .55, .44, 6);
-    box(vermilion, x + 2, deck + 9.8, -99, 6, 19.6, 5);
-    box(rubber, x + 2, deck + 19.8, -99, 6.2, 3.1, 5.2);
-    for (let i = 0; i < 3; i++) disk(steel, x + .6 + i * 1.4, deck + 22, -99, .9, 2.4);
-    for (const s of [-1, 1]) {
-      box(vermilion, x + s * 13.86, -7, -20, .1, 1.1, 142);
-      box(alloy, x + s * 13.62, deck + .07, -20, .38, .48, 142);
-      for (let j = -90; j < 51; j += 4) box(chalk, x + s * 13.5, deck + .62, j, .1, 1.24, .1);
-      box(chalk, x + s * 13.5, deck + 1.18, -20, .1, .1, 142);
-      for (let j = -66; j <= 56; j += 24.8) {
-        box(steel, x + s * 12, deck + 2, j, .72, 4, .72);
-        light(sodium, x + s * 12, deck + 4, j, .77, .48, .77);
-      }
-    }
+    group.userData.scan=buildFreighter(yard,fit,windows,light)
     for (let bay = 0; bay < 10; bay++) {
       const rows = 2 + Math.floor(random() * 3);
       for (let row = -4; row <= 4; row++) {
         stack(x + row * 2.51, -61 + bay * 12.45, rows - (random() < .28 ? 1 : 0), true, deck);
       }
     }
-    box(chalk, x, deck + 5, 79, .48, 10, .48);
-    light(sodium, x, deck + 10, 79, .7, .7, .7);
-    for (const s of [-1, 1]) {
-      beam(steel, x, deck + 8, 79, x + s * 4, deck, 74, .11);
-      beam(rubber, x + 8, deck, s * 70, 66, quay + .74, s * 89, .19);
-    }
   }
 
-  function oilTank(x, z, diameter, h, color) {
-    const r = diameter * .5, y = quay + h;
-    disk(color, x, y - h / 2, z, diameter, h);
-    disk(steel, x, quay + .56, z, diameter + .44, 1.12);
-    disk(alloy, x, y, z, diameter + .78, .42);
-    disk(steel, x, y + .42, z, diameter - 3.2, .32);
-    disk(vermilion, x, y - 2, z, diameter + .13, .82);
-    for (let j = 1; j < 5; j++) disk(alloy, x, quay + j * h / 5, z, diameter + .11, .13);
-    for (let i = 0; i < 24; i++) {
-      const a = i * Math.PI / 12, b = (i + 1) * Math.PI / 12;
-      const tx = x + Math.sin(a) * r, tz = z + Math.cos(a) * r;
-      box(steel, tx, y + .8, tz, .12, 1.5, .12);
-      beam(steel, tx, y + 1.5, tz, x + Math.sin(b) * r, y + 1.5, z + Math.cos(b) * r, .12);
-    }
-    for (const offset of [-.6, .6]) box(steel, x + r + .45, y - h / 2, z + offset, .14, h + 3.2, .14);
-    for (let i = 1; i < h + 2; i += .64) box(alloy, x + r + .45, quay + i, z, .14, .13, 1.32);
-    disk(steel, x - r * .62, y + 1.3, z - 1, 1.4, 2.3);
-    light(beacon, x - r * .62, y + 2.6, z - 1, .33, .5, .33, 5);
-  }
+  let tankId=0
+  const tankShells=yard.plates('West quay / tank farm and transfer lines')
+  const oilTank=(...args)=>reservoir(yard,fit,tankShells,light,tankId++,...args)
 
   function stackTower(x, z, h) {
     disk(steel, x, quay + 6, z, 7, 12);
@@ -542,8 +460,7 @@ export function addDocks(scene, _track, maps, weather) {
         beam(alloy, x, 17.77, edge, x, 20.4, 5, .41);
         if (i === 14) continue;
         if (i % 5 < 2) {
-          box(glass, x + 2.5, 14.92, edge, 4.72, 3.41, .21);
-          box(alloy, x + 2.5, 14.92, edge, .13, 3.41, .27);
+          terminalDetails.platform(x+2.5,edge,side)
         }
         light(fluorescent, x + 2.5, 17.32, edge - side * 2, 4.36, .2, .54, 2.9);
         if (i % 3 === 0) {
@@ -563,33 +480,19 @@ export function addDocks(scene, _track, maps, weather) {
     box(steel, end, 18.62, 5, .5, 1.2, 12);
     box(steel, end, 19.68, 5, .5, 1.2, 5.8);
     box(0x28687e, end + .9, 12.4, 5, .34, 1, 17.6);
-    const sign = document.createElement('canvas');
-    sign.width = 768;
-    sign.height = 192;
-    const ctx = sign.getContext('2d');
-    ctx.fillStyle = '#102835';
-    ctx.fillRect(0, 0, 768, 192);
-    ctx.fillStyle = '#f4fcfc';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 99px "Hiragino Sans", "Yu Gothic", sans-serif';
-    ctx.fillText('湾 岸 ふ 頭 駅', 384, 104);
-    ctx.font = 'bold 49px Arial, sans-serif';
-    ctx.fillText('Wangan-futo', 384, 168);
-    const map = new THREE.CanvasTexture(sign);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(12, 3), new THREE.MeshBasicMaterial({
-      map, color: new THREE.Color(1.5, 1.5, 1.5)
-    }));
-    face.name = 'Station sign';
-    face.rotation.y = Math.PI / 2;
-    face.position.set(end + .95, 15.75, 5);
-    group.add(face);
+    terminalDetails.terminus(group,end,light)
   }
 
   loadingTerminal();
   tankTerminal();
+  tankShells.mesh();
   waterfront.complete();
   station();
+  terminalDetails.finish()
+  fit.finish()
+  equipment.mesh()
+  windows.mesh()
+  yard.done()
   for (const { name, geometry, material, matrices, colors } of batches) {
     if (!matrices.length) continue;
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);

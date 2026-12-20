@@ -8,7 +8,7 @@ import {picture} from './picture.mjs'
 
 const arg=(k,f)=>process.argv.find(s=>s.startsWith('--'+k+'='))?.split('=')[1]??f
 const draft=process.argv.includes('--draft')
-const time=+arg('time',15.21),fps=60,lead=36,scale=draft?1:3
+const time=+arg('time',15.29),fps=60,lead=36,scale=draft?1:3
 const w=1200*scale,h=630*scale
 const director=picture('feature',(k,f)=>k==='start'?time-lead/fps:f,fps)
 const project=director.place

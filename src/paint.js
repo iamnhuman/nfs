@@ -38,6 +38,7 @@ const surface=`
   uniform float polish;
   uniform vec2 filmWater;
   uniform vec3 coatTravel;
+  uniform float coatTurn;
   varying vec3 lacquerPoint;
   // Over the start line the nearest bright crossbar is only 5 m above
   // the road. Its depth must agree for both capture origins, or passing
@@ -76,9 +77,31 @@ const surface=`
     // Widen just the moving, upward-looking part of the specular lobe.
     float sweep=length(dx)*mix(.53,1.,filmWater.y)*max(0.,dir.y)*112./height;
     vec2 pixel=max(vec2(1.),spread*91.)*exp2(gloss);
-    vec2 level=clamp(.5*log2(pixel*pixel+sweep*sweep),.87,5.);
-    vec3 a=textureLod(oldSky,previous,level.x).rgb;
-    vec3 b=textureLod(localSky,current,level.y).rgb;
+    // The reflected direction turns up to twice as fast as the normal
+    // during a drift. Only its horizontal component sweeps with yaw.
+    float turnRadius=coatTurn*length(dir.xz);
+    vec2 level=clamp(.5*log2(pixel*pixel+sweep*sweep+turnRadius*turnRadius),.87,5.);
+    // The timing arch is very close to the glass. A complete high-speed
+    // probe takes three frames. Sweep the parallax-corrected ray across
+    // that interval in each capture, keeping the two origins separate.
+    // The guard confines the extra taps to upward reflections by the arch.
+    float gate=filmWater.y*smoothstep(.10,.56,dir.y)*(1.-smoothstep(4.,11.,abs(point.z-186.35)));
+    vec3 a,b;
+    if(gate>.001&&dot(coatTravel,coatTravel)>.000001){
+      vec3 move=coatTravel*2.30;
+      vec3 shiftP=localRay(point+move,dir,oldCenter)-localRay(point-move,dir,oldCenter);
+      vec3 shiftC=localRay(point+move,dir,probeCenter)-localRay(point-move,dir,probeCenter);
+      vec2 footprint=vec2(length(shiftP),length(shiftC))*113.;
+      level=mix(level,max(level,clamp(log2(footprint+.01),.87,4.83)),gate);
+      shiftP*=.45*gate;shiftC*=.45*gate;
+      a=textureLod(oldSky,previous,level.x).rgb*.40
+        +(textureLod(oldSky,previous+shiftP,level.x).rgb+textureLod(oldSky,previous-shiftP,level.x).rgb)*.30;
+      b=textureLod(localSky,current,level.y).rgb*.40
+        +(textureLod(localSky,current+shiftC,level.y).rgb+textureLod(localSky,current-shiftC,level.y).rgb)*.30;
+    }else{
+      a=textureLod(oldSky,previous,level.x).rgb;
+      b=textureLod(localSky,current,level.y).rgb;
+    }
     vec3 reflected=mix(a,b,skyMix);
     // Soft shoulder for the sun and small saturated fluorescent panels.
     return reflected/(1.+.138*max(max(reflected.r,reflected.g),reflected.b));
@@ -148,7 +171,7 @@ export function finish(probe,weather){
     ...(probe.uniforms||{localSky:{value:probe},oldSky:{value:probe},skyMix:{value:1},
       probeCenter:{value:new T.Vector3()},oldCenter:{value:new T.Vector3()}}),
     droplets:{value:waterBeads()},bodyToLocal:{value:inverse},filmWater:{value:water},
-    coatTravel:{value:new T.Vector3()}
+    coatTravel:{value:new T.Vector3()},coatTurn:{value:0}
   }
   const glass=new T.ShaderMaterial({
     name:'Laminated glass',transparent:true,side:T.DoubleSide,depthWrite:false,forceSinglePass:false,
@@ -174,12 +197,19 @@ export function finish(probe,weather){
         vec3 p=(bodyToLocal*vec4(lacquerPoint,1.)).xyz;
         vec3 localN=mat3(bodyToLocal)*N;
         float side=smoothstep(.26,.69,abs(localN.x));
+        // The B pillar separates the side door (z <= .507) from the
+        // fixed quarter light (z >= .604). Keep the hatch and driver clear.
+        float quarter=side*smoothstep(.514,.597,p.z);
         #ifdef FLIP_SIDED
           // A view through two windows also passes through the far pane.
           // Preserve its transmission without reflecting the same sky twice.
           float grazing=1.-min(1.,abs(dot(N,V)));
-          float absorb=.30+.17*side+.31*pow(grazing,3.);
-          gl_FragColor=vec4(.006,.011,.016,absorb);
+          // Light crossing the far pane is attenuated by both interfaces.
+          float absorb=.40+.15*side+.42*pow(grazing,1.55);
+          // Dark solar film in the two rear quarter lights attenuates
+          // the sliver of bright sky seen at grazing angles through the cabin.
+          float through=pow(.08,1./max(.18,1.-grazing));
+          gl_FragColor=vec4(.006,.011,.016,mix(absorb,1.-through,quarter));
           return;
         #endif
         vec2 uv=mix(p.xz,p.zy,side)*1.86;
@@ -191,7 +221,8 @@ export function finish(probe,weather){
         float cosine=clamp(dot(N,V),0.,1.);
         float fr=.052+.53*pow(1.-cosine,4.6);
         float rear=smoothstep(.52,1.17,p.z);
-        float opacity=mix(.38,.59,max(side*.91,rear))+.29*fr;
+        float opacity=mix(.38,.59,max(side*.91,rear))+.047*rear+.29*fr;
+        opacity=mix(opacity,.854+.10*fr,quarter);
         vec3 shine=localReflection(lacquerPoint,reflect(-V,N),1.66);
         shine/=1.+.083*max(max(shine.r,shine.g),shine.b);
         vec3 tint=vec3(.006,.012,.017)+vec3(.009,.014,.019)*(1.-cosine);
@@ -265,6 +296,7 @@ export function finish(probe,weather){
     update(pose,dt,car){
       inverse.copy(pose).invert()
       const exposure=Math.min(.018,.64*dt)
+      uniforms.coatTurn.value=(car?.yawRate||0)*exposure*338
       uniforms.coatTravel.value.set((car?.vx||0)*exposure,0,(car?.vz||0)*exposure)
       water.x=T.MathUtils.damp(water.x,.035*weather.wetness+.965*weather.glassWet,.76,dt)
       water.y=weather.shelter

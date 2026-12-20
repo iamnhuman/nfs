@@ -106,7 +106,7 @@ function inspect(scene,renderer){
     }
   })
 }
-let step,rt=null,renders=0,prints=0,previousFrame=null,temporalReads=0,filters=new Set(),iris=0
+let step,rt=null,renders=0,prints=0,velocityPasses=0,previousFrame=null,temporalReads=0,filters=new Set(),iris=0
 class Renderer{
   debug={checkShaderErrors:false}
   info={render:{calls:0,triangles:0},autoReset:true,reset(){}}
@@ -128,6 +128,12 @@ class Renderer{
   render(scene,cam){
     renders++
     const mat=scene.children[0]?.material
+    if(mat?.name==='Quay motion / bones'){
+      assert.ok(!mobile&&rt.texture.type===T.HalfFloatType)
+      assert.equal(rt.texture.name,'Quay / displacement and signed view depth')
+      assert.equal(mat.uniforms.oldPose.value.image.height,143)
+      velocityPasses++
+    }
     if(mat?.name==='Temporal resolve'){
       const u=mat.uniforms
       assert.equal(mobile,false)
@@ -332,5 +338,14 @@ press('KeyR');simulate(5)
 assert.equal(String(elems.speed.textContent),'0')
 press('KeyT');tandem=false;simulate(2);assert.equal(elems.linkInfo.hidden,true)
 press('KeyN');simulate(160);assert.equal(elems.weather.textContent,'Синие сумерки')
+// Reach the bridge and the first strike, then disable the encounter while
+// a camera history is still active. This also links the velocity shaders.
+press('KeyA',false);press('KeyW',false);press('KeyR')
+simulate(3)
+press('KeyW');simulate(535);press('KeyW',false)
+assert.ok(mobile?velocityPasses===0:velocityPasses>50,'animated geometry was not tracked')
+const beforeMute=velocityPasses
+press('KeyK');simulate(3)
+assert.equal(velocityPasses,beforeMute)
 console.log('OK • GLB, HDR, lightmaps, harbour, scene graph, controls, drift, HUD, telemetry, AA, tandem, replay, photo, pause, cameras, climate, restart.',renders,'mock calls')
 if(validate)console.log('GLSL •',checked.size,'linked shader variants, peak fragment samplers',maxSamplers,'and varying slots',maxVaryings)

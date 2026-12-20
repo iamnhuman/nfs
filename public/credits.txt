@@ -20,11 +20,23 @@ https://github.com/prexjhonverdeflor/3d-toyota/blob/main/public/models/toyota/sc
 This work is based on "Toyota AE86 Sprinter Trueno Zenki" (https://sketchfab.com/3d-models/toyota-ae86-sprinter-trueno-zenki-a5737bf3cc9b4179a6e5ebe173ff70d9) by Martin Trafas (https://sketchfab.com/Bexxie) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
 
 Фактуры депо, витрин, домов, офисов, причалов, чешуи, мостов и растений
-Атласы shed-diff.png, shops-diff.png, homes-diff.png, office-diff.png,
-quay-diff.png, freight-diff.jpg, saurian-diff.jpg, salt-diff.png и quay-leaves-diff.png
+Атласы shed-diff.webp, shops-diff.webp, homes-diff.webp, office-diff.webp,
+quay-diff.webp, freight-diff.jpg, saurian-diff.jpg, salt-diff.webp и quay-leaves-diff.png
 созданы для Bayside 86 с помощью встроенного
 ImageGen. Тексты запросов сохранены в ART.md проекта.
-Модель Левиафана, сценография, разрушения и анимация созданы для игры.
+В игре карта saurian-diff.jpg задаёт микрорельеф кожи. Эмаль судна enamel-diff.jpg
+подготовлена с помощью ImageGen.
+
+Годзилла
+N_Godzilla-1.0_v1, версия из предоставленного файла Blender.
+Автор @Nelzonis1 (Instagram) / @Nelzonis2 (X)
+Базовая сетка и риг — MMDCharizard, IronCarnage101, JJJ / Caseys42.
+https://www.instagram.com/Nelzonis1/
+https://x.com/Nelzonis2
+Автор просит указать создателей и не продавать модель.
+Godzilla © Toho Co., Ltd. Неофициальный фан-проект.
+Для игры адаптированы геометрия, UV, скелет и карты поверхностей, рассчитана
+видимость окружения, созданы анимация, освещение, звуки и разрушение башен.
 
 Карты материалов и панорама Poly Haven, CC0
 https://polyhaven.com/license

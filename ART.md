@@ -1,8 +1,10 @@
 # Фактуры Bayside 86
 
-Все девять изображений созданы по тексту в ImageGen для Bayside 86. Каждое используется как фактура трёхмерной геометрии. Размер исходных карт составляет 1254 × 1254 пикселя. Фасады грузовых причалов и чешуя экспортированы через sips в JPEG с качеством 96, остальные карты хранятся в PNG. Мелкие надписи на коллажах служат декором.
+Здесь собраны десять фактур, созданных по тексту в ImageGen для трёхмерных поверхностей Bayside 86. Размер карт составляет 1 254 × 1 254 пикселя. Шесть исходных PNG для стен и фасадов хранятся в [art/masters](art/masters). Игра загружает их версии в WebP с тем же разрешением. Листва использует PNG с альфа-каналом, эмаль, чешуя и обшивка складов используют JPEG. Мелкие надписи на коллажах служат декором.
 
-## Промпт для [металла, штукатурки и афиш](public/assets/shed-diff.png)
+Цвет и нормали тела Годзиллы взяты из предоставленной модели. Сгенерированная карта чешуи добавляет мелкие неоднородности к шероховатости. Атрибуция модели, автомобиля и материалов окружения указана в [титрах](public/credits.txt).
+
+## Промпт для [металла, штукатурки и афиш](art/masters/shed-diff.png)
 
 ```text
 Create one 2048 x 2048 square photorealistic game material atlas for a weathered Japanese 1960s freight warehouse next to the sea. Four distinct equally sized square UV texture tiles in an exact 2 by 2 grid, joined directly at the centre horizontal and centre vertical axes. No padding, no border, no margins or captions. Flat orthographic perpendicular material scan, every tile edge to edge, sharply detailed, diffuse albedo only with even shadowless lighting. True documentary surface photography, PBR material library quality, no stylization.
@@ -14,7 +16,7 @@ Lower right: full wall patch of aged overlapping torn Japanese street racing eve
 No perspective, no 3D props, no ground or sky, no shadows, no people, no trademarks or logos or watermarks, no text outside the collage tile.
 ```
 
-## Промпт для [задних стенок витрин](public/assets/shops-diff.png)
+## Промпт для [задних стенок витрин](art/masters/shops-diff.png)
 
 ```text
 One square 2-by-2 texture atlas for distant INTERIORS BEHIND SHOP WINDOWS in a high-end real-time 3D driving game. Four independent photographic images exactly equal size meeting at the horizontal and vertical centre, no gutters, no borders or frames, 2048 x 2048 if possible. Each quadrant fills the entire square with its own softly illuminated Japanese commercial shop INTERIOR. All shot straight-on from an adult eye-height camera at the threshold just INSIDE the shop, facing the BACK wall full of merchandise. No outside wall, street, lettering or sign above shop, doorway jambs, cars, people, glass, reflections, bright sky or exterior. The four shots are extremely photorealistic, authentic Japanese gritty waterfront district at night, lit practical lamps with black shadows, documentary film stock without bloom or vignette, densely detailed display shelves, props and textures. Each room is a shallow space with a different arrangement and color of light.
@@ -25,7 +27,7 @@ LOWER RIGHT: intimate Japanese jazz record shop, warm brass lights, walls full o
 No visible brand logos, no readable large text, no watermarks, no extra images.
 ```
 
-## Промпт для [офисных этажей на набережной](public/assets/office-diff.png)
+## Промпт для [офисных этажей на набережной](art/masters/office-diff.png)
 
 ```text
 Square photoreal architectural texture atlas of FOUR different contemporary Japanese downtown OFFICE and mixed commercial facades around Yokohama waterfront in blue hour. Full-bleed 2x2 equal square quadrants with perfectly straight horizontal and vertical joins crossing at the exact center. No margins, no writing or guides between tiles. Every quadrant is a close-up dead-on orthographic flat elevation PHOTO of only the middle of the facade of one real different building, straight level verticals, flat parallel horizontal floors, ZERO perspective, no visible corners, no sky, no ground, no sidewalk, no roof, no framing, no trees. Fill each quadrant edge to edge. Each quadrant shows around 8 floors tall and 12-16 windows across, some windows cut at the edges if needed, natural consistent scale. Extreme crisp high-resolution genuine texture photography, Japanese architecture magazine archival details, neutral cool evening ambient, dark yet legible, moderate contrast with deep shadows. Varied lived-in office activity at dusk, warm and cool fluorescent light coming from within SOME suites, most rooms are dark. Actual furniture silhouettes, office ceilings with tiny light bars, half closed venetian blinds and curtains, natural micro variation visible through window panes. NO fake identical flat pixels or stylized game art. Each quadrant its own different building with no overlap.
@@ -36,7 +38,7 @@ Bottom RIGHT: modern expensive charcoal and bronze fin high rise with very narro
 No overlays, titles, logos, pedestrians or watermarks. This is an actual photographic surface asset for use on 3D geometry, not a scene or collage of buildings in perspective.
 ```
 
-## Промпт для [жилых домов и хозяйственных фасадов](public/assets/homes-diff.png)
+## Промпт для [жилых домов и хозяйственных фасадов](art/masters/homes-diff.png)
 
 ```text
 An original architectural game texture. One large SQUARE photoreal atlas of FOUR very different Japanese residential and old city commercial buildings around Yokohama in blue hour. Precisely 2 by 2 equal square quadrants, horizontal and vertical cuts cross at exact center, absolutely no borders or margins. Each quadrant is a dead-on parallel orthographic elevation PHOTO of only the MIDDLE FACADE of a different Japanese building, telephoto compression. Show 7 to 9 floors in each quadrant, each covering a 25m x 25m patch edge to edge, all floors perfectly level, verticals perfectly plumb. Every building extends beyond its quadrant on all four sides. No perspective distortion, corners, roof, street, trees, sky or ground. No labels. Use beautiful gritty realistic architectural photography, fresh rain and moderate cool grey ambient light of early dusk, rich faded blues, warm practical lights, crisp details. Enough brightness to see all the real surface detail and a deep sense of occlusion under projecting balconies. Many warm and some cool lit windows throughout but MOST are dark.
@@ -47,7 +49,7 @@ BOTTOM RIGHT: fashionable contemporary upscale Tokyo residential high-rise, intr
 Extreme fidelity and distinction between each of the 4 facades. No people, no signs, no text, no visible foreground obstacles. This should look like four perspective-corrected actual camera photographs of real apartment building walls arranged flush, NOT a drawing, graphic, aerial view or a render.
 ```
 
-## Промпт для [чешуи Левиафана](public/assets/saurian-diff.jpg)
+## Промпт для [микрофактуры чешуи](public/assets/saurian-diff.jpg)
 
 ```text
 Single square orthographic seamless tileable high-end PBR material scan for an original 3D marine saurian. This is one uniform skin texture filling the entire square edge to edge. Extremely detailed charcoal, smoky slate green and dark muted petrol-colored reptile hide with small weathered black scales, a few larger irregular blunt geometric osteoderms embedded in the field, softened fluted striations, calloused edges dusted with warm salt, tiny pale grazes, very fine wrinkles in the flexible dark seams. Comparable to the flank of an old saltwater crocodile crossed with a marine iguana. Include believable pores, fine grit and a little residual seawater sheen, studio cross-polarized diffuse softbox, high local relief and sharp cracks, subtle microvariation across the whole surface, albedo should average middle gray to preserve the colour range for dynamic lighting. Uniform scale, roughly 20-30 scales across the image. No strongly directional lighting, zero vignetting, no camera perspective. Seamless from left to right and top to bottom. No horizon, no silhouette, no body parts, no face, no text or geometry, no multiple samples, no grid, no watermark.
@@ -64,7 +66,7 @@ Fourth strip BOTTOM is a close photograph of a long two-storey Japanese harbour 
 Overall high fidelity authentic industrial grime, chipped materials, dark contact shadows around details. FOUR HORIZONTAL STRIPS. No giant signage.
 ```
 
-## Промпт для [торцов, окон и вывесок на набережной](public/assets/quay-diff.png)
+## Промпт для [торцов, окон и вывесок на набережной](art/masters/quay-diff.png)
 
 ```text
 Create a square 2048 by 2048 photoreal game texture atlas, made of four different square close-range photographic architectural material scans filling four exact quadrants of a 2x2 grid, abutting exactly at the central axes. Flat perpendicular architectural elevations, rectified perspective. Tight crop of each wall section fills entire quadrant. Entire image is building material. No border, no padding, no margins, no sky, no ground, no distant skyline. Ultra crisp real-world Japanese city detail like Tokyo's Showa-era backstreets in an old port district at blue hour. Weathered dark buildings, warm, gold and red old neon, realistic medium contrast, some windows dark. No people, vehicles, gaming graphics, glare or bloom. No recognizable logos, IP or brands.
@@ -77,7 +79,7 @@ Bottom right tile: stained grey corrugated sheet and tiled industrial wall cover
 Essential: 4 independent ortho textures, ultra-detailed and realistic PBR photography. Each a tight square crop of approximately 9 metres across and 6 metres tall. True Japanese architecture, high res.
 ```
 
-## Промпт для [бетона и окрашенной стали](public/assets/salt-diff.png)
+## Промпт для [бетона и окрашенной стали](art/masters/salt-diff.png)
 
 ```text
 Produce ONE production game material atlas for a hyper-realistic Japanese coastal highway. The whole square image is a single flat opaque diffuse color texture map photograph. Very high definition, four LONG horizontal strips, each strip EXACTLY one quarter the total image height, no margins, borders, padding or separator lines, all extend to every edge. Orthogonal frontal scans of surfaces up close, no road, no scenery, no objects in front. PBR albedo, neutral white balance, perfectly even diffuse overcast illumination, no directionality or baked shadows. Give it intensely authentic nuanced documentary detail at multiple scales, like an environment artist's photogrammetric material library. These four horizontal panels fill the canvas top to bottom.
@@ -97,4 +99,10 @@ Top right quadrant: another open asymmetrical zelkova canopy spray with lighter 
 Bottom left quadrant: broad branching spray of weathered climbing Boston ivy, green, with a few yellow tips, fine tendrils, many small tri-point leaves facing varied directions, stem at the bottom centre.
 Bottom right quadrant: uneven tuft of long individual wild river grasses with a few reddish silver seed-heads and dark dry straw, individual blades curving outward and crossing, base at the bottom centre. No soil.
 Every gap between leaves is transparent including inside the silhouettes. Pure cutouts. No background colour, no ground, no shadows outside leaves, no cast shadows, no scenery, no text, no border, no glow, no extras.
+```
+
+## Промпт для [корабельной эмали](public/assets/enamel-diff.jpg)
+
+```
+Generate one 2048 by 2048 square seamless tileable PBR diffuse color texture scan for a very realistic real-time harbor game. Entire image filled edge to edge by the nearly flat vertical exterior surface of a modern ocean-going container ship, closeup of the weathered ivory white marine enamel of its upper superstructure. Surface covers around 6 x 6 meters, straight-on orthographic, uniform soft neutral shadowless flat diffuse illumination, evenly exposed; full albedo only. Fine irregular weld beads and very faint vertical joints on a few long rectangular sheet steel plates, subtle overlapping differences in topcoat shades, milky warm white paint, delicate chalking and small repairs. A few pinprick spots of exposed primer, tiny brown rust freckles with long very narrow rusty orange runoff trailing down vertically, salt water streaks, grime near a hairline seam. Very fine detailed, tactile film-quality photogrammetry. Active vessel in service, still mostly clean with restrained wear, plausible scale. Seamless wrap, no gradient or vignette. Absolutely no recognizable objects, no windows, no portholes or trim, no hinges, no bolts, no railings or fittings, no ship outline or background, no stripes, no symbols, no numbers, no text, no logos. No dramatic shadows or baked specular highlights.
 ```

@@ -17,6 +17,8 @@ import {rearMirror} from './mirror.js'
 import {buildHighway} from './highway.js'
 import {filterDistrictLamps} from './emitters.js'
 import {addSkyline} from './skyline.js'
+import {readMinus} from './minus-model.js'
+import {QuayDust} from './ash.js'
 import {addHarbour,HarbourClock,lookout,targets} from './harbour.js'
 import {addDocks} from './docks.js'
 import {addDepot,hallWeight} from './depot.js'
@@ -31,6 +33,7 @@ import {IrradianceField} from './irradiance.js'
 import {HeadlampBounce} from './bounce.js'
 import {lightVolume} from './air.js'
 import {weatherEffects} from './weather-fx.js'
+import {portGlass} from './port-glass.js'
 import {commuter} from './rail.js'
 import {film} from './film.js'
 import {tuneCar} from './trueno.js'
@@ -72,16 +75,20 @@ async function assets(renderer) {
     asphalt:'asphalt_04_diff_2k',normal:'asphalt_04_nor_gl_2k',roughness:'asphalt_04_rough_2k',
     cracks:'asphalt_02_diff_1k',concrete:'cracked_concrete_wall_diff_1k',
     concreteNormal:'cracked_concrete_wall_nor_gl_1k',shutter:'painted_metal_shutter_diff_1k',
-    shed:'shed-diff.png',shops:'shops-diff.png',office:'office-diff.png',homes:'homes-diff.png',quay:'quay-diff.png',
-    hide:'saurian-diff.jpg',freight:'freight-diff.jpg',bridge:'salt-diff.png',leaves:'quay-leaves-diff.png'
+    shed:'shed-diff.webp',shops:'shops-diff.webp',office:'office-diff.webp',homes:'homes-diff.webp',quay:'quay-diff.webp',
+    minusSkin:'minus-diff.webp',minusNormal:'minus-normal.webp',fins:'fins-diff.webp',finsNormal:'fins-normal.webp',
+    veins:'fissures.webp',enamel:'enamel-diff.jpg',hide:'saurian-diff.jpg',freight:'freight-diff.jpg',bridge:'salt-diff.webp',leaves:'quay-leaves-diff.png'
   }
   let done=0
-  function tick(r){get('progress').style.transform='scaleX('+(++done/(Object.keys(names).length+8))+')';return r}
+  function tick(r){get('progress').style.transform='scaleX('+(++done/(Object.keys(names).length+10))+')';return r}
   const binary=name=>new T.FileLoader().setResponseType('arraybuffer').loadAsync('/assets/'+name+'.bin').then(tick)
   const [car,hdr,irradiance,air,lod,visibility,cityLight,...maps]=await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/trueno.glb').then(tick),
     new HDRLoader().loadAsync('/assets/belfast.hdr').then(tick),
     binary('irradiance'),binary('air'),binary('trueno-lod'),binary('trueno-light'),binary('city-light'),
+    binary('minus').then(readMinus).then(rig=>['monster',rig]),
+    binary('yard-light').then(bytes=>['yardLight',bytes]),
+    binary('collapse').then(bytes=>['collapse',bytes]),
     ...Object.entries(names).map(async ([key,file])=>{
       const map=await textures.loadAsync(file.includes('.')?file:file+'.jpg')
       if(file.includes('diff'))map.colorSpace=T.SRGBColorSpace
@@ -141,7 +148,8 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const strikes=targets(),encounter=new HarbourClock(prefs.leviathan)
   const skyline=addSkyline(scene,weather,{...maps,hdr,cityLight,
     energy:field.uniforms.energy,useBake:field.uniforms.useBake},strikes)
-  addDocks(scene,track,maps,weather)
+  const portWindows=portGlass({...maps,hdr},weather)
+  const docks=addDocks(scene,track,{...maps,hdr,portWindows,energy:field.uniforms.energy,useBake:field.uniforms.useBake},weather)
   addDepot(scene,maps)
   addWaterside(scene,track,maps,weather)
   addGallery(scene,track,maps)
@@ -150,8 +158,9 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   structuralLighting(scene)
   filterDistrictLamps(scene)
   const cull=distanceFilter(scene)
-  const harbour=addHarbour(scene,weather,maps,strikes,skyline.children[0].material,small)
-  const animateTrain=commuter(scene)
+  const dust=new QuayDust(small,camera),motions=[]
+  const harbour=addHarbour(scene,weather,{...maps,hdr},strikes,skyline.children[0].material,small,renderer,{dust,motions,entries:illuminate.tide.entries})
+  const animateTrain=commuter(scene,maps,portWindows)
   illuminate.tide.bind(camera,type)
   // Clone the unmodified node hierarchy before detaching the wheel groups.
   // Vertex buffers and images are shared. Mutable materials stay independent.
@@ -165,7 +174,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   field.apply(toyota.rig,'vehicle')
   const particles=new TireEffects(scene,small)
   const airParticles=weatherEffects(scene,camera,small,volume,illuminate.sunLight)
-  const lens=film(renderer,small,type,weather,illuminate.sunLight,volume,mist)
+  const lens=film(renderer,small,type,weather,illuminate.sunLight,volume,mist,dust,motions)
   const spawn=track.at(0)
   let started=false,paused=false,clean=false,refresh=true,renderOnce=true,refining=false
   let previousView='',lastInput={}
@@ -380,7 +389,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       if(replay.active||photo.active)return
       encounter.toggle(cursor.m,elapsed)
       refresh=true;lens.cut();settings();persist()
-      if(!paused)hud.say(encounter.enabled?'Левиафан в порту':'Порт спокоен')
+      if(!paused)hud.say(encounter.enabled?'Годзилла в порту':'Порт спокоен')
     },
     climate(){
       weather.next()
@@ -544,6 +553,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     get('meter').hidden=chase.inside
     const train=animateTrain(elapsed)
     observation.spin(elapsed)
+    docks.userData.scan(elapsed)
     planting.wind(elapsed)
     const listener=replay.active||liveCamera?{position:camera.position,
       heading:Math.atan2(camera.position.x-car.x,camera.position.z-car.z),
@@ -568,6 +578,8 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     const still=chase.reduced||photo.active||frozen
     poses.cockpit=chase.inside
     poses.still=still
+    poses.train=train
+    poses.encounter=age
     poses.otherCar=tandem.active?tandem.car:null
     poses.partner=tandem.active?partner.cabinPose:null
     refining=lens.render(scene,camera,elapsed,still?0:clamp((car.speed-25)/46,0,1),still||replay.active?0:chase.nitro,car,dt,

@@ -24,8 +24,8 @@ globalThis.document={createElement(type){
 }}
 const maps={}
 for(const [key,file] of Object.entries({
-  asphalt:'asphalt_04_diff_2k',concrete:'cracked_concrete_wall_diff_1k',leaves:'quay-leaves-diff.png',
-  shutter:'painted_metal_shutter_diff_1k',freight:'freight-diff.jpg',cracks:'asphalt_02_diff_1k',shed:'shed-diff.png',shops:'shops-diff.png',office:'office-diff.png',homes:'homes-diff.png',quay:'quay-diff.png',bridge:'salt-diff.png'
+  enamel:'enamel-diff.jpg',asphalt:'asphalt_04_diff_2k',concrete:'cracked_concrete_wall_diff_1k',leaves:'quay-leaves-diff.png',
+  shutter:'painted_metal_shutter_diff_1k',freight:'freight-diff.jpg',cracks:'asphalt_02_diff_1k',shed:'shed-diff.webp',shops:'shops-diff.webp',office:'office-diff.webp',homes:'homes-diff.webp',quay:'quay-diff.webp',bridge:'salt-diff.webp'
 })){
   const image=await loadImage('public/assets/'+(file.includes('.')?file:file+'.jpg'))
   maps[key]=new T.Texture(image)
@@ -33,7 +33,13 @@ for(const [key,file] of Object.entries({
 maps.normal=maps.concreteNormal=maps.roughness=new T.Texture()
 makeRoad(scene,track,maps)
 buildHighway(scene,track,maps,{bake:true})
-addDocks(scene,track,maps)
+mkdirSync('.cache',{recursive:true})
+addDocks(scene,track,{...maps,recordYard:(header,faces)=>{
+  console.log('Quay light charts',header)
+  writeFileSync('.cache/yard-charts.bin',Buffer.concat([
+    Buffer.from(new Uint32Array(header).buffer),Buffer.from(new Float32Array(faces).buffer)
+  ]))
+}})
 const skyline=addSkyline(scene,null,maps)
 addDepot(scene,maps)
 const district=addWaterside(scene,track,maps)
@@ -59,6 +65,8 @@ function mean(tex){
   means.set(tex,c)
   return c
 }
+const parts=[],ends=[]
+const survey=process.argv.includes('--survey')
 const triangles=[],leafUV=[],p=new T.Vector3(),mat=new T.Matrix4(),sample=new T.Color()
 scene.traverseVisible(m=>{
   if(!m.isMesh||m.userData.skipBake||m.material.transparent)return
@@ -73,6 +81,14 @@ scene.traverseVisible(m=>{
   for(let i=0;i<(m.isInstancedMesh?m.count:1);i++){
     if(m.isInstancedMesh){m.getMatrixAt(i,mat);mat.premultiply(m.matrixWorld)}
     else mat.copy(m.matrixWorld)
+    if(survey){
+      const {x,y,z}=p.setFromMatrixPosition(mat)
+      const size=p.setFromMatrixScale(mat).toArray()
+      const finish=material.userData.lightChart||material.name||material.map?.name||
+        (material.userData.structural?'structural light':material.map?'painted':material.isMeshBasicMaterial?'flat lamp':'unmapped')
+      parts.push([m.name||m.parent.name||g.type,finish,g.type,x,y,z,...size])
+      ends.push((triangles.length+(g.index?.count||pos.count)/3*16)/16)
+    }
     a.copy(albedo)
     if(m.instanceColor){m.getColorAt(i,sample);a.multiply(sample)}
     const emission=material.isMeshBasicMaterial?Math.min(1,Math.max(a.r,a.g,a.b)/1.7):material.emissiveIntensity||0
@@ -128,5 +144,20 @@ const faces=[]
 const atlas=facadeLayout(skyline,(x,y,w,h,p,u,v)=>faces.push(x,y,w,h,...p,...u,...v))
 console.log('City light charts',atlas[2],'texels',atlas[3])
 data.push(Buffer.from(new Uint32Array(atlas).buffer),Buffer.from(new Float32Array(faces).buffer))
-writeFileSync('.cache/scene.bin',Buffer.concat(data))
+if(survey){
+  // Swept volume of the EMU including a lateral margin. Allow contact
+  // solely at the rail heads and the overhead wire on the parallel limits.
+  const clearance=new T.Box3(new T.Vector3(-584.7,12.11,3.33),new T.Vector3(-39.3,17.312,6.67))
+  const face=new T.Triangle()
+  for(let i=0,id=0;i<triangles.length;i+=16){
+    face.a.fromArray(triangles,i);face.b.fromArray(triangles,i+3);face.c.fromArray(triangles,i+6)
+    if(!clearance.intersectsTriangle(face))continue
+    while(id<ends.length&&i/16>=ends[id])id++
+    throw Error('Rail corridor crosses '+parts[id].slice(0,3).join(' / '))
+  }
+  console.log('Rail corridor clear, 545.4 m')
+  writeFileSync('.cache/part-ends.bin',new Uint32Array(ends))
+  writeFileSync('.cache/part-map.json',JSON.stringify({length:track.length,parts}))
+}
+writeFileSync(survey?'.cache/route.bin':'.cache/scene.bin',Buffer.concat(data))
 console.log('Static triangles',triangles.length/16,'foliage',leafUV.length/6,'lights',sources.length,'charts',charts.length)

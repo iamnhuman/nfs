@@ -50,7 +50,7 @@ test('HTML for Pages has the same controls, resolves within /nfs and links the s
   const manager=new LoadingManager()
   const publicRoot=page.match(/data-public-root="([^"]+)"/)[1]
   const lightVersion=page.match(/data-light-version="([^"]+)"/)[1]
-  const lights=['irradiance','air','trueno-light','city-light']
+  const lights=['irradiance','air','trueno-light','city-light','minus','yard-light','collapse']
   const bundle=Buffer.concat(lights.map(n=>readFileSync('public/assets/'+n+'.bin')))
   assert.equal(lightVersion,createHash('sha256').update(bundle).digest('hex').slice(0,12))
   for(const baseURI of [site,site+'?demo=lap',site+'index.html']){

@@ -101,6 +101,9 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
   const cement=patina(metal(0xb0aca3,.81,.03),maps.bridge,0),cable=metal(0x868b8d,.67,.22)
   const warm=light(0xffbe74,9),cold=light(0x9de3ff,6),red=light(0xff2913,5)
   const amber=light(0xff740e,2.7)
+  steel.name='Galvanised highway fittings';dark.name='Carbon steel and rubber'
+  cement.name='Pier concrete with formwork and baked light'
+  rust.name='Red primer and salt erosion';cable.name='Galvanised stays'
   const hardware=bridgeHardware({box,beam},maps,{steel,dark,rust,warm})
   const signs=roadSigns(scene,partsList,steel,dark)
   barriers(scene,track,maps)
@@ -274,16 +277,26 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
 
   // Rail viaduct crosses the circuit twice, high enough to clear every gantry.
   const endX=-39
-  for(let x=-575;x<endX;x+=13){
+  for(let x=-588;x<endX;x+=13){
     box(cement,V(x,11.15,5),13.03,1.6,8.36,0,true)
+    // Track gauge and head height match the moving wheelsets. The last
+    // 13-metre section continues beneath the western station to the stop.
+    for(let i=0;i<17;i++)box(dark,V(x+(i-8)*13/17,11.976,5),.23,.052,2.61)
     for(const s of [-1,1]){
+      box(dark,V(x,12.031,5+s*.754),12.988,.074,.146)
+      box(steel,V(x,12.083,5+s*.754),12.99,.035,.117)
       box(steel,V(x,12.42,5+s*4.06),13.01,1.16,.19)
       box(dark,V(x,10.31,5+s*3.2),13.03,.37,.46)
       box(amber,V(x,12.39,5+s*4.16),.3,.14,.06)
       beam(dark,V(x,12.5,5+s*3.88),V(x,17.88,5+s*3.88),.104)
     }
     box(dark,V(x,17.84,5),.129,.14,8)
-    box(dark,V(x,17.35,5),13.12,.055,.045)
+    box(dark,V(x,17.35,5),13.005,.055,.045)
+    beam(dark,V(x,17.35,5),V(x,17.84,5),.053)
+    for(const s of [-1,1]){
+      box(steel,V(x,17.65,5+s*.23),.19,.28,.18)
+      beam(steel,V(x,16.51,5+s*3.88),V(x,17.81,5+s*2.51),.113)
+    }
     if(track.nearest(x,5).distance>17 && x%26===-3){
       box(cement,V(x,.95,5),2.39,19.18,4.4)
       box(cement,V(x,9.69,5),3.49,1.27,7.6)

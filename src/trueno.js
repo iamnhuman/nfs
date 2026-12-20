@@ -65,11 +65,15 @@ export function tuneCar(scene,model,probe,weather=new Conditions(),partner=false
       m.onBeforeCompile=shader=>{
         shader.fragmentShader=shader.fragmentShader
           .replace('#include <roughnessmap_fragment>',
-            '#include <roughnessmap_fragment>\nroughnessFactor=max(.42,roughnessFactor);')
+            '#include <roughnessmap_fragment>\nroughnessFactor=max(.55,roughnessFactor);')
           .replace('#include <lights_fragment_end>',`
             #include <lights_fragment_end>
             reflectedLight.directDiffuse*=.77;
-            reflectedLight.directSpecular*=.57;
+            // Narrow glints through two panes exceed the seat fabric's
+            // specular response. Bound their energy while retaining the
+            // colour of reflected strip lights and the broader sun wash.
+            vec3 vinyl=reflectedLight.directSpecular*.57;
+            reflectedLight.directSpecular=vinyl/(1.+7.4*max(vinyl.r,max(vinyl.g,vinyl.b)));
           `)
       }
     }

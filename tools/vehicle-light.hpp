@@ -2,7 +2,7 @@
 // coordinate system (metres) and cosine sampler as the static light baker.
 // Points on spinning parts see only the other parts on their own axle.
 // An imprint from a caliper or fender would rotate with the tyre.
-static int bakeVehicle(const char* input,const char* output,int spp,int threads){
+static int bakeVehicle(const char* input,const char* output,int spp,int threads,bool creature=false){
     ifstream in(input,ios::binary);in.exceptions(ios::badbit|ios::failbit);
     uint32_t counts[2];
     in.read((char*)counts,sizeof(counts));
@@ -22,13 +22,15 @@ static int bakeVehicle(const char* input,const char* output,int spp,int threads)
         if(s.group>0)lookup.at(int(s.group)).tris.push_back(t);
     }
     for(auto& tree:lookup){
+        if(creature&&tree.tris.empty())continue;
         if(tree.tris.empty())throw runtime_error("Missing vehicle parts");
         tree.init();
     }
     for(const auto& s:samples)
         if(s.group<0||s.group>4||dot(s.normal,s.normal)<.5f)
             throw runtime_error("Invalid local frame");
-    cout<<"Vehicle "<<triangles<<" triangles, "<<points<<" vertices, "<<spp<<" samples per vertex"<<endl;
+    const float range=creature?3.87f:1.85f;
+    cout<<(creature?"Creature ":"Vehicle ")<<triangles<<" triangles, "<<points<<" vertices, "<<spp<<" samples per vertex"<<endl;
     struct Response {V axis;float visibility;};
     vector<Response> response(points);
     parallel((points+63)/64,threads,[&](int batch){
@@ -43,11 +45,11 @@ static int bakeVehicle(const char* input,const char* output,int spp,int threads)
             // hemisphere even across independent material and UV islands.
             for(int k=0;k<spp;k++){
                 V d=tangent.cosine((k+.5f)/spp,2.39996323f*k+.7135f);
-                float distance=1.85f;
+                float distance=range;
                 const bool blocked=tree.intersect({p,d},distance)!=nullptr;
                 // Short contacts block the whole sample. Remote panels retain
                 // part of the fill, especially across the opposite footwell.
-                float f=sat(distance/1.85f);
+                float f=sat(distance/range);
                 float w=blocked?f*(2.f-f):1.f;
                 visible+=w;
                 sum+=d*w;

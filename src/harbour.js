@@ -1,13 +1,15 @@
 import * as T from 'three'
 import {addLeviathan,steps} from './leviathan.js'
+import {harbourSun} from './quay-shadow.js'
+import {QuayDust} from './ash.js'
 import {breakwaters} from './demolition.js'
 
 export const landfall=[3.92,7.18]
 
 export function targets(){
   return [
-    {side:1,x:-15,z:-319,h:52,at:landfall[0],flash:new T.Vector4(0,0,0,0)},
-    {side:-1,x:-145,z:-325,h:61,at:landfall[1],flash:new T.Vector4(0,0,0,0)}
+    {side:1,x:-30,z:-321,h:52,at:landfall[0],flash:new T.Vector4(0,0,0,0)},
+    {side:-1,x:-135,z:-319,h:61,at:landfall[1],flash:new T.Vector4(0,0,0,0)}
   ]
 }
 
@@ -41,12 +43,16 @@ export class HarbourClock{
   }
 }
 
-export function addHarbour(scene,weather,maps,strikes,building,small){
-  const wreck=breakwaters(scene,strikes,building,weather,small,steps)
+export function addHarbour(scene,weather,maps,strikes,building,small,renderer,{dust=new QuayDust(small),entries,motions}={}){
+  const casters=[]
+  const wreck=breakwaters(scene,strikes,building,weather,small,steps,maps.collapse,dust,entries,casters)
   const creature=new T.Group()
-  creature.name='Undertow'
+  creature.name='Godzilla'
   scene.add(creature)
-  const move=addLeviathan(creature,weather,maps,strikes)
+  const move=addLeviathan(creature,weather,{...maps,quay:dust.uniforms},strikes,small)
+  const model=creature.getObjectByName('Godzilla / Minus')
+  motions?.push(model,...casters.filter(m=>m.userData.palette))
+  const shadow=renderer?harbourSun(model,casters,small):null
   let last=-Infinity
   return function update(age,elapsed,car,audio,dt){
     creature.visible=age!==-Infinity
@@ -55,13 +61,20 @@ export function addHarbour(scene,weather,maps,strikes,building,small){
       const idle=-.11*Math.sin(elapsed*.8)-.54
       move(T.MathUtils.lerp(idle,t,T.MathUtils.smoothstep(t,0,.455)))
     }
-    wreck(t)
+    const active=wreck(t)
+    if(shadow){
+      const range=Math.hypot(car.x+96,car.z+358)
+      const weight=(1-T.MathUtils.smoothstep(range,491,576))*T.MathUtils.smoothstep(weather.sun,0,.045)
+      shadow(renderer,weight,creature.visible)
+    }
     if(dt>0&&t>last&&t-last<.16){
       if(creature.visible)for(const step of steps){
         const distance=Math.hypot(car.x-step.x,car.z-step.z)
         const soundAt=step.land+Math.min(1.8,distance/343)
         if(last<soundAt&&t>=soundAt)audio.footfall?.(T.MathUtils.clamp(180/Math.max(distance,1),.1,1))
       }
+      const release=7.97+Math.min(1.8,Math.hypot(car.x+101,car.z+318)/343)
+      if(last<release&&t>=release)audio.bellow(.71,true)
       for(const ev of strikes){
         const distance=Math.hypot(car.x-ev.x,car.z-ev.z)
         const hit=ev.at+Math.min(1.8,distance/343)
@@ -72,7 +85,7 @@ export function addHarbour(scene,weather,maps,strikes,building,small){
       }
     }
     last=t
-    return t>=0&&t<17&&car.z<134&&car.x>-247
+    return active&&car.z<134&&car.x>-247
   }
 }
 

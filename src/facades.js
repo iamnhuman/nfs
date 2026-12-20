@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {periodicCoverage} from './coverage.js'
+import {quayCast,sectionMatrix} from './quay-shadow.js'
 import {sun,panoramaRotation} from './light.js'
 
 export const tint=(hex,intensity=1)=>new T.Color(hex).multiplyScalar(intensity)
@@ -62,8 +64,10 @@ export function cityMaterial(maps,weather,strikes){
       attribute vec2 faceStyle;
       attribute vec2 facadePixel;
       varying vec2 facadeLux;
-      #ifdef USE_INSTANCING
-        attribute vec3 damage;
+      #ifdef FRACTURED_BUILDING
+        ${sectionMatrix}
+        varying vec3 damage;
+        varying vec3 localPanel;
       #endif
       varying vec2 tile;
       varying vec2 address;
@@ -73,15 +77,13 @@ export function cityMaterial(maps,weather,strikes){
         vec3 P=position;
         tile=uv;
         pigment=color;
-        #ifdef USE_INSTANCING
-          model=model*instanceMatrix;
-          if(faceStyle.x>=0.)tile+=damage.xy;
-          // Crack open the edges, then expose the charred underside. Noise
-          // is a function of the rest position, never of the frame number.
-          float bend=sin(dot(P,vec3(1.17,5.82,1.27))+damage.x);
-          P.xz*=1.-damage.z*(.19+.19*bend);
-          P.y+=damage.z*bend*.86;
-          pigment*=1.-.75*damage.z;
+        #ifdef FRACTURED_BUILDING
+          mat4 tr=rigidPose();
+          damage=vec3(tr[0].w,tr[1].w,segment);
+          tr[0].w=0.;tr[1].w=0.;
+          model=model*tr;
+          localPanel=position;
+          pigment*=1.-.36*damage.x;
         #endif
         vec4 p=model*vec4(P,1.);
         world=p.xyz;
@@ -92,12 +94,19 @@ export function cityMaterial(maps,weather,strikes){
       }
     `
     program.fragmentShader=`
+      ${periodicCoverage}
       uniform sampler2D offices,homes,stone,lettering,windowSky,cityAtlas;
       uniform vec2 cityEnergy;
       uniform float sunBake;
       varying vec2 facadeLux;
       uniform float skyAngle;
+      #ifdef HAS_QUAY_ASH
+        ${quayCast}
+      #endif
       uniform vec4 citySky,flashA,flashB;
+      #ifdef FRACTURED_BUILDING
+        varying vec3 damage,localPanel;
+      #endif
       uniform vec3 solar;
       varying vec2 tile,address;
       varying vec3 pigment,world,axis;
@@ -131,6 +140,9 @@ export function cityMaterial(maps,weather,strikes){
         vec3 n=normalize(axis);
         float night=citySky.x;
         float sunlight=citySky.w;
+        #ifdef HAS_QUAY_ASH
+          sunlight*=quayLight(world,n,solar);
+        #endif
         float occlusion=.36+.64*smoothstep(-6.,44.,world.y);
         float sunlit=max(dot(n,solar),0.)*sunlight*smoothstep(-4.,50.,world.y+variant*20.);
         vec3 sky=mix(vec3(.58,.69,.93),vec3(.063,.116,.214),night);
@@ -159,7 +171,8 @@ export function cityMaterial(maps,weather,strikes){
           uv.x=mix(uv.x,1.-uv.x,turn);
           vec2 corner=vec2(mod(style,2.),1.-mod(floor(style*.5),2.));
           vec2 st=(corner+.009+uv*.982)*.5;
-          vec2 dx=dFdx(tile)*.491,dy=dFdy(tile)*.491;
+          vec2 mirror=vec2(1.-2.*turn,1.)*.491;
+          vec2 dx=dFdx(tile)*mirror,dy=dFdy(tile)*mirror;
           vec3 photo=style<3.5?textureGrad(offices,st,dx,dy).rgb:textureGrad(homes,st,dx,dy).rgb;
           float hot=smoothstep(.027,.196,photo.r-photo.b*.91)*smoothstep(.092,.48,photo.g+.38*photo.r);
           float cold=smoothstep(.44,.94,min(photo.r,photo.g));
@@ -183,14 +196,13 @@ export function cityMaterial(maps,weather,strikes){
           vec3 reflected=skyTint*(.15+.69*spec)*(.13+pow(thin,3.));
           reflected+=vec3(.28,.133,.049)*pow(max(0.,dot(refl,solar)),36.)*sunlight*
             mix(1.,cache.a,fixedWall)*(.21+min(1.,photo.b*5.));
-          float module=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
-          float joint=1.-.28*(1.-smoothstep(.001,.015+.07*roomPixels,module))*resolved;
+          float joint=1.-.28*jointGrid(tile,fwidth(tile),.016,.012)*resolved;
           float low=mix(.98,mix(.84,1.12,r),resolved);
           // Faint deposits run below the lintels. Clouds and vertical
           // variations in sky colour remain coherent across many buildings.
           vec2 runoff=vec2((world.x+world.z)*.11,world.y*.012);
           float patina=texture2D(stone,runoff).g;
-          float overhang=.78+.22*smoothstep(.01,.27,fract(1.-tile.y*5.));
+          float overhang=1.-.22*lintelCoverage(-tile.y*5.,footprint.y);
           float shade=mix(1.,overhang*clamp(.84+.51*patina,.86,1.1),.62*resolved);
           float highSky=smoothstep(.025,.41,refl.y);
           reflected*=.79+.66*highSky;
@@ -219,6 +231,20 @@ export function cityMaterial(maps,weather,strikes){
           float source=smoothstep(.62,1.4,power);
           c=pigment*mix(light*occlusion,vec3(.67+.56*night),source);
         }
+        #ifdef FRACTURED_BUILDING
+          // Cut power as the trunk separates from the slab. Evaluate chips
+          // and broken panes in the rest frame, coherent in all mirrors.
+          vec2 wall=vec2(localPanel.x+localPanel.z,localPanel.y);
+          vec2 seed=vec2(damage.z*.016,damage.z*.219);
+          float crack=texture2D(stone,wall*.168+seed).g;
+          if(style>=0.&&style<8.){
+            float debris=smoothstep(.016,.34,crack)*(.56+.44*dice(floor(wall*1.8)+damage.z));
+            if(debris*damage.x>.68)discard;
+            c=mix(c,c*.194+vec3(.012,.018,.024)*light,damage.y);
+          }
+          if(style>=8.)c*=1.-.915*damage.y;
+          c*=1.-.39*damage.x*(1.-smoothstep(.027,.23,crack));
+        #endif
         c+=vec3(1.,.245,.046)*(incident(flashA,n)+incident(flashB,n))*(.71+c*2.);
         gl_FragColor=vec4(weatherLight(c,dist,V),1.);
       }
@@ -232,7 +258,7 @@ const levels=[5,6,5,5,5,3,5,5]
 // Every side has its own UV grid in metres. Corner piers and returns replace
 // sections of wall rather than covering a parallel wall a few cm behind.
 export function cityBatch(){
-  const pos=[],rgb=[],uv=[],style=[],index=[]
+  const pos=[],rgb=[],uv=[],style=[],index=[],segments=[]
   function quad(a,b,c,d,color,patch=white,shade=1,ambient=1){
     const i=pos.length/3
     pos.push(...a,...b,...c,...d)
@@ -248,7 +274,10 @@ export function cityBatch(){
     }else if(patch?.kind===-2){
       x=Math.hypot(b[0]-a[0],b[2]-a[2])*.13;y=(d[1]-a[1])*.13
     }
-    uv.push(0,0,x,0,x,y,0,y)
+    if(patch?.bounds){
+      const [u,v,r,t]=patch.bounds
+      uv.push(u,v,r,v,r,t,u,t)
+    }else uv.push(0,0,x,0,x,y,0,y)
     index.push(i,i+1,i+2,i,i+2,i+3)
   }
   function block(x,y,z,width,height,depth,color,patch=white,roof=color,bevel=0){
@@ -276,8 +305,23 @@ export function cityBatch(){
       for(let j=1;j<n-1;j++)index.push(start,start+j,start+j+1)
     }
   }
+  function cap(points,center,color){
+    const i=pos.length/3
+    for(const p of [center,...points]){
+      pos.push(...p);style.push(-2,0);uv.push(p[0]*.17,p[2]*.17)
+      rgb.push(color.r,color.g,color.b)
+    }
+    for(let j=0;j<points.length;j++)index.push(i,i+1+j,i+1+(j+1)%points.length)
+  }
+  function finishSegment(id){
+    while(segments.length<pos.length/3)segments.push(id)
+  }
   function mesh(material){
     const g=new T.BufferGeometry()
+    if(segments.length){
+      if(segments.length!==pos.length/3)throw Error('Unbound structural part')
+      g.setAttribute('segment',new T.Uint16BufferAttribute(segments,1))
+    }
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
     g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
@@ -286,5 +330,5 @@ export function cityBatch(){
     g.setIndex(index);g.computeVertexNormals()
     return new T.Mesh(g,material)
   }
-  return {block,quad,mesh}
+  return {block,quad,mesh,cap,finishSegment}
 }

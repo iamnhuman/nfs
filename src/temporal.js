@@ -53,7 +53,9 @@ export class BodyHistory{
 
 export const reprojection=/* glsl */`
   uniform mat4 viewToWorld,previousVP,bodyHistory,partnerHistory;
-  uniform vec4 motor,companion;
+  uniform vec4 motor,companion,transit;
+  uniform bool quayMoving;
+  uniform highp sampler2D flowMap;
   bool onChassis(vec3 p,vec4 box){
     vec2 v=p.xz-box.xy;
     vec2 at=vec2(dot(v,box.zw),dot(v,vec2(-box.w,box.z)));
@@ -63,17 +65,23 @@ export const reprojection=/* glsl */`
     vec4 w=viewToWorld*vec4(uv*2.-1.,2.*d-1.,1.);
     return w/w.w;
   }
-  vec4 projectHistory(vec4 w,out bool moving){
+  vec4 projectHistory(vec2 uv,vec4 w,float z,out bool moving){
     moving=true;
     if(w.y>.032 && w.y<1.5){
       if(onChassis(w.xyz,motor))return bodyHistory*w;
       if(dot(companion.zw,companion.zw)>.5 && onChassis(w.xyz,companion))return partnerHistory*w;
     }
+    if(transit.w!=0.){
+      vec3 q=abs(w.xyz-transit.xyz-vec3(0.,2.2,0.));
+      if(q.x<29.55&&q.y<2.09&&q.z<1.52)return previousVP*(w+vec4(transit.w,0.,0.,0.));
+    }
+    if(quayMoving&&w.z< -210.&&w.x> -245.&&w.x<80.){
+      vec4 flow=textureLod(flowMap,uv,0.);
+      if(flow.w<0.&&abs(flow.w+z)<.02+.0014*z)
+        return previousVP*(w+vec4(flow.xyz,0.));
+    }
     moving=false;
     return previousVP*w;
-  }
-  vec4 projectLast(vec2 uv,float d,out bool moving){
-    return projectHistory(unprojectPoint(uv,d),moving);
   }
 `
 
@@ -103,7 +111,7 @@ const resolveShader=/* glsl */`
     gl_FragColor=vec4(c,z);
     if(!validHistory)return;
     bool moving;
-    vec4 last=projectLast(st,d,moving);
+    vec4 last=projectHistory(st,unprojectPoint(st,d),z,moving);
     if(last.w<clip.x)return;
     vec2 uv=last.xy/last.w*.5+.5;
     vec2 halfTexel=.5/vec2(size);
@@ -157,7 +165,7 @@ const resolveShader=/* glsl */`
 
 export function temporalResolve(surface,shared,raw){
   const u={rawColor:{value:raw},lastColor:{value:null},validHistory:{value:false}}
-  for(const name of ['viewToWorld','previousVP','bodyHistory','partnerHistory','motor','companion','depthTex','clip'])
+  for(const name of ['viewToWorld','previousVP','bodyHistory','partnerHistory','motor','companion','transit','flowMap','quayMoving','depthTex','clip'])
     u[name]=shared[name]
   const pass=surface('Temporal resolve',u,resolveShader)
   const buffers=[]

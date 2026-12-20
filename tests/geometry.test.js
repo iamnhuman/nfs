@@ -156,7 +156,12 @@ test('building and shed geometry clears the deck, distant props are culled and r
   buildHighway(scene,track,maps)
   addDocks(scene,track,maps)
   scene.updateMatrixWorld(true)
-  assert.equal(scene.userData.sources.length,373)
+  // 373 original emitters plus 105 on the vessel and working terminals.
+  assert.equal(scene.userData.sources.length,478)
+  for(const source of scene.userData.sources){
+    assert.equal(source.length,10)
+    assert.ok(source.every(Number.isFinite)&&source[6]>0)
+  }
   assert.ok(shed.getObjectByName('Service / spare tyres').count>70)
   let samples=0,nearest=Infinity
   for(const group of [shore,shed]){

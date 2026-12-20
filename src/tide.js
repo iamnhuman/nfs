@@ -2,6 +2,7 @@ import * as T from 'three'
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {seeded} from './structure.js'
 import {addTug,seaLevel} from './tug.js'
+import {splashWaves,wavelets} from './breaker.js'
 import {wavePhase} from './swell.js'
 
 const channelLayer=7
@@ -71,6 +72,7 @@ const surfaceShader=wavePhase+/* glsl */`
   uniform sampler2D port,spectrum;
   uniform bool portView;
   uniform float sharpness;
+  ${splashWaves}
   float bank(vec2 p,vec4 limits){
     vec2 d=max(limits.xy-p,p-limits.zw);
     return length(max(d,0.))+min(0.,max(d.x,d.y));
@@ -140,6 +142,7 @@ const surfaceShader=wavePhase+/* glsl */`
     float shore=coast(p);
     float footprint=min(length(dFdx(point)),length(dFdy(point)));
     vec3 trail=wake(p,grain,footprint);
+    breaker(slope,trail,p,footprint,grain);
     float wind=.86+.44*conditions.y;
     slope+=wind*(.63+trail.y)*(.092*chop+.064*ripple);
     // Short waves returning from harbour walls interfere with the incoming
@@ -212,14 +215,14 @@ export function createTide(scene,base,sky,small){
   mirror.texture.minFilter=T.LinearMipmapLinearFilter
   mirror.texture.generateMipmaps=true
   mirror.texture.name='Waterfront reflection'
-  const tug=addTug(scene)
+  const tug=addTug(scene),entries=wavelets()
   const active={value:false},sharpness={value:.27}
   const reflect=mesh.onBeforeRender
   mesh.material.dispose()
   mesh.material=new T.ShaderMaterial({
     name:'Tide / wind waves and wake',
     uniforms:{...base,segments:{value:n},textureMatrix,port:tDiffuse,spectrum:{value:waveSlopes()},tow:{value:tug.tow},
-      wash:{value:tug.trail},sharpness,portView:active},
+      wash:{value:tug.trail},entries:{value:entries},sharpness,portView:active},
     vertexShader:displacement,fragmentShader:sky+surfaceShader
   })
   scene.add(mesh)
@@ -248,6 +251,6 @@ export function createTide(scene,base,sky,small){
     mirror.setSize(width,Math.max(2,Math.round(h*scale)))
     sharpness.value=clampFloor(width)
   }
-  return {tug,bind,resize,mesh,mirror,update:t=>tug.cruise(t,base.conditions?.value.y??0)}
+  return {tug,entries,bind,resize,mesh,mirror,update:t=>tug.cruise(t,base.conditions?.value.y??0)}
 }
 const clampFloor=w=>Math.max(.12,.37+Math.log2(w/960))
