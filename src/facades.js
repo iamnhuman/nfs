@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {sun} from './light.js'
+import {sun,panoramaRotation} from './light.js'
 
 export const tint=(hex,intensity=1)=>new T.Color(hex).multiplyScalar(intensity)
 export const steel=tint(0x343843),charcoal=tint(0x202731)
@@ -51,6 +51,7 @@ export function cityMaterial(maps,weather,strikes){
   const signMap=marquees()
   m.onBeforeCompile=program=>{
     Object.assign(program.uniforms,{offices:{value:maps.office},homes:{value:maps.homes},
+      windowSky:{value:maps.hdr},skyAngle:{value:panoramaRotation},
       flashA:{value:strikes?.[0].flash??new T.Vector4(0,0,0,0)},
       flashB:{value:strikes?.[1].flash??new T.Vector4(0,0,0,0)},
       stone:{value:maps.concrete},lettering:{value:signMap},
@@ -86,7 +87,8 @@ export function cityMaterial(maps,weather,strikes){
       }
     `
     program.fragmentShader=`
-      uniform sampler2D offices,homes,stone,lettering;
+      uniform sampler2D offices,homes,stone,lettering,windowSky;
+      uniform float skyAngle;
       uniform vec4 citySky,flashA,flashB;
       uniform vec3 solar;
       varying vec2 tile,address;
@@ -143,9 +145,15 @@ export function cityMaterial(maps,weather,strikes){
           float hot=smoothstep(.027,.196,photo.r-photo.b*.91)*smoothstep(.092,.48,photo.g+.38*photo.r);
           float cold=smoothstep(.44,.94,min(photo.r,photo.g));
           float bulb=max(hot,cold*.63);
-          float neighbour=dice(vec2(floor(tile.x*3.),floor(tile.y*5.))+variant*122.);
+          vec2 footprint=fwidth(tile)*vec2(3.,5.);
+          float roomPixels=max(footprint.x,footprint.y);
+          float resolved=1.-smoothstep(.12,.68,roomPixels);
+          float neighbour=mix(.49,dice(floor(tile*vec2(3.,5.))+variant*122.),resolved);
           float on=smoothstep(.18,.69,neighbour+.17*r);
-          float emissive=(.14+.86*on)*bulb;
+          // Distant tenants no longer turn a whole pixel on and off as a
+          // window crosses its centre. Keep a fraction of their average flux.
+          float energy=mix(.64,.14+.86*on,resolved);
+          float emissive=energy*mix(min(.38,photo.r*.98+photo.g*.33),bulb,resolved);
           vec3 tenant=mix(vec3(1.,.85,.71),vec3(.83,.97,1.21),smoothstep(.37,.97,neighbour));
           vec3 indoor=tenant*photo*emissive*(.78+2.66*night);
           float glass=1.-smoothstep(.05,.24,photo.g);
@@ -156,9 +164,25 @@ export function cityMaterial(maps,weather,strikes){
           vec3 reflected=skyTint*(.15+.69*spec)*(.13+pow(thin,3.));
           reflected+=vec3(.28,.133,.049)*pow(max(0.,dot(refl,solar)),36.)*sunlight*(.21+min(1.,photo.b*5.));
           float module=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
-          float joint=mix(.72,1.,smoothstep(.001,.015,module));
-          float low=mix(.84,1.12,r);
-          c=(photo*light*pigment*low+glass*reflected)*occlusion*joint+indoor;
+          float joint=1.-.28*(1.-smoothstep(.001,.015+.07*roomPixels,module))*resolved;
+          float low=mix(.98,mix(.84,1.12,r),resolved);
+          // Faint deposits run below the lintels. Clouds and vertical
+          // variations in sky colour remain coherent across many buildings.
+          vec2 runoff=vec2((world.x+world.z)*.11,world.y*.012);
+          float patina=texture2D(stone,runoff).g;
+          float overhang=.78+.22*smoothstep(.01,.27,fract(1.-tile.y*5.));
+          float shade=mix(1.,overhang*clamp(.84+.51*patina,.86,1.1),.62*resolved);
+          float highSky=smoothstep(.025,.41,refl.y);
+          reflected*=.79+.66*highSky;
+          // Sample the same oriented HDR sky as the main view. The first
+          // 6 degrees around the horizon are filled by the opposite shore.
+          vec2 skyUV=vec2(fract(.5+(atan(refl.z,refl.x)+skyAngle)*.15915494),
+            .5+asin(clamp(refl.y-solar.y+.033,-1.,1.))*.3183099);
+          vec3 clouds=textureLod(windowSky,skyUV,0.).rgb;
+          vec3 clearGlass=min(clouds,vec3(2.88))*
+            mix(vec3(.11,.122,.166),vec3(.009,.017,.029),night);
+          reflected+=clearGlass*highSky*(.19+.59*thin*thin);
+          c=(photo*light*pigment*low*shade+glass*reflected)*occlusion*joint+indoor;
         }else if(style< -1.5){
           c=pigment*(texture2D(stone,tile).rgb+.04)*light;
         }else{

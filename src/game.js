@@ -14,11 +14,16 @@ import {makeRoad} from './road.js'
 import {lightWorld,reflectionProbe} from './light.js'
 import {rearMirror} from './mirror.js'
 import {buildHighway} from './highway.js'
+import {filterDistrictLamps} from './emitters.js'
 import {addSkyline} from './skyline.js'
 import {addHarbour,HarbourClock,lookout,targets} from './harbour.js'
 import {addDocks} from './docks.js'
 import {addDepot,hallWeight} from './depot.js'
 import {addWaterside} from './waterside.js'
+import {addGallery} from './gallery.js'
+import {addObservatory} from './observatory.js'
+import {addGreenery} from './greenery.js'
+import {structuralLighting} from './structural-light.js'
 import {Conditions,climates} from './conditions.js'
 import {IrradianceField} from './irradiance.js'
 import {HeadlampBounce} from './bounce.js'
@@ -30,7 +35,7 @@ import {tuneCar} from './trueno.js'
 import {installDetail} from './lod.js'
 import {distanceFilter} from './visibility.js'
 import {Telemetry} from './telemetry.js'
-import {FrameBudget} from './quality.js'
+import {FrameBudget,reflectionSize} from './quality.js'
 import {Chase} from './camera.js'
 import {PhotoCamera} from './photo.js'
 import {Replay} from './replay.js'
@@ -66,7 +71,7 @@ async function assets(renderer) {
     cracks:'asphalt_02_diff_1k',concrete:'cracked_concrete_wall_diff_1k',
     concreteNormal:'cracked_concrete_wall_nor_gl_1k',shutter:'painted_metal_shutter_diff_1k',
     shed:'shed-diff.png',shops:'shops-diff.png',office:'office-diff.png',homes:'homes-diff.png',quay:'quay-diff.png',
-    chitin:'chitin-diff.png'
+    chitin:'chitin-diff.png',bridge:'salt-diff.png',leaves:'quay-leaves-diff.png'
   }
   let done=0
   function tick(r){get('progress').style.transform='scaleX('+(++done/(Object.keys(names).length+6))+')';return r}
@@ -129,10 +134,15 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const probe=reflectionProbe(renderer,scene,road.road,small,type,field,weather)
   buildHighway(scene,track,maps)
   const strikes=targets(),encounter=new HarbourClock(prefs.leviathan)
-  const skyline=addSkyline(scene,weather,maps,strikes)
+  const skyline=addSkyline(scene,weather,{...maps,hdr},strikes)
   addDocks(scene,track,maps.shutter)
   addDepot(scene,maps)
   addWaterside(scene,track,maps,weather)
+  addGallery(scene,track,maps)
+  const observation=addObservatory(scene,maps)
+  const planting=addGreenery(scene,track,maps,weather)
+  structuralLighting(scene)
+  filterDistrictLamps(scene)
   const cull=distanceFilter(scene)
   const harbour=addHarbour(scene,weather,maps,strikes,skyline.children[0].material,small)
   const animateTrain=commuter(scene)
@@ -203,8 +213,12 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     const actual=lens.quality(high,aa,photo.active)
     get('aliasLabel').textContent=aa==='Авто'?'Авто · '+actual:aa
     lens.resize(w,h)
-    const ratio=quality===2?.41:small?.49:.66
-    road.mirror.setSize(Math.ceil(w*ratio),Math.ceil(h*ratio))
+    const mirror=reflectionSize(w,h,quality,small,high,actual)
+    if(road.mirror.samples!==mirror.samples){
+      road.mirror.dispose()
+      road.mirror.samples=mirror.samples
+    }
+    road.mirror.setSize(mirror.w,mirror.h)
     get('qualityLabel').textContent=presets[quality]
     renderOnce=true
   }
@@ -501,6 +515,8 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     if(director&&director.scripted!==false&&!chase.inside)director.place(camera,car,track)
     get('meter').hidden=chase.inside
     const train=animateTrain(elapsed)
+    observation.spin(elapsed)
+    planting.wind(elapsed)
     const listener=replay.active?{position:camera.position,
       heading:Math.atan2(camera.position.x-car.x,camera.position.z-car.z),
       fixed:replay.shot===1,rate:replay.rate}:null

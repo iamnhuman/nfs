@@ -10,7 +10,13 @@ export function mountAssets(root=document,manager=DefaultLoadingManager){
   const rootPath=root.documentElement?.dataset?.publicRoot
   if(rootPath&&!nodes.length){
     const path=new URL(rootPath,root.baseURI)
-    manager.setURLModifier(url=>url.startsWith('/assets/')?new URL(url.slice(1),path).href:url)
+    const version=root.documentElement.dataset.lightVersion
+    manager.setURLModifier(url=>{
+      if(!url.startsWith('/assets/'))return url
+      const resource=new URL(url.slice(1),path)
+      if(version&&/^\/assets\/(irradiance|air)\.bin$/.test(url))resource.searchParams.set('v',version)
+      return resource.href
+    })
     return ()=>manager.setURLModifier(undefined)
   }
   if(!nodes.length)return

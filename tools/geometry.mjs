@@ -11,6 +11,10 @@ import {makeRoad} from '../src/road.js'
 import {addSkyline} from '../src/skyline.js'
 import {addDepot} from '../src/depot.js'
 import {addWaterside} from '../src/waterside.js'
+import {addGallery} from '../src/gallery.js'
+import {addObservatory} from '../src/observatory.js'
+import {addGreenery,cutout} from '../src/greenery.js'
+import {structuralLighting} from '../src/structural-light.js'
 
 const scene=new T.Scene(),track=new Circuit()
 globalThis.document={createElement(type){
@@ -19,8 +23,8 @@ globalThis.document={createElement(type){
 }}
 const maps={}
 for(const [key,file] of Object.entries({
-  asphalt:'asphalt_04_diff_2k',concrete:'cracked_concrete_wall_diff_1k',
-  shutter:'painted_metal_shutter_diff_1k',cracks:'asphalt_02_diff_1k',shed:'shed-diff.png',shops:'shops-diff.png',office:'office-diff.png',homes:'homes-diff.png',quay:'quay-diff.png'
+  asphalt:'asphalt_04_diff_2k',concrete:'cracked_concrete_wall_diff_1k',leaves:'quay-leaves-diff.png',
+  shutter:'painted_metal_shutter_diff_1k',cracks:'asphalt_02_diff_1k',shed:'shed-diff.png',shops:'shops-diff.png',office:'office-diff.png',homes:'homes-diff.png',quay:'quay-diff.png',bridge:'salt-diff.png'
 })){
   const image=await loadImage('public/assets/'+(file.includes('.')?file:file+'.jpg'))
   maps[key]=new T.Texture(image)
@@ -32,6 +36,12 @@ addDocks(scene,track,maps.shutter)
 addSkyline(scene,null,maps)
 addDepot(scene,maps)
 const district=addWaterside(scene,track,maps)
+addGallery(scene,track,maps)
+addObservatory(scene,maps)
+addGreenery(scene,track,maps)
+const steel=[]
+const plan=structuralLighting(scene,(id,p,n)=>steel.push(id,p.x,p.y,p.z,n.x,n.y,n.z))
+console.log('Structural lighting',plan)
 console.log('Waterside buildings',district.userData.plots)
 scene.updateMatrixWorld(true)
 
@@ -48,7 +58,7 @@ function mean(tex){
   means.set(tex,c)
   return c
 }
-const triangles=[],p=new T.Vector3(),mat=new T.Matrix4(),sample=new T.Color()
+const triangles=[],leafUV=[],p=new T.Vector3(),mat=new T.Matrix4(),sample=new T.Color()
 scene.traverseVisible(m=>{
   if(!m.isMesh||m.userData.skipBake||m.material.transparent)return
   const material=m.material
@@ -71,13 +81,15 @@ scene.traverseVisible(m=>{
     for(let k=0;k<pos.count;k++)p.fromBufferAttribute(pos,k).applyMatrix4(mat).toArray(coords,k*3)
     for(let k=0;k<(g.index?.count||pos.count);k+=3){
       const v0=g.index?g.index.getX(k):k
+      const mask=m.userData.foliage?leafUV.length/6:-1
       for(let j=0;j<3;j++){
         const l=3*(g.index?g.index.getX(k+j):k+j)
         triangles.push(coords[l],coords[l+1],coords[l+2])
+        if(mask>=0)leafUV.push(g.attributes.uv.getX(l/3),g.attributes.uv.getY(l/3))
       }
       if(color)sample.fromBufferAttribute(color,v0)
       else sample.setScalar(1)
-      triangles.push(a.r*sample.r,a.g*sample.g,a.b*sample.b,e.r*sample.r,e.g*sample.g,e.b*sample.b)
+      triangles.push(a.r*sample.r,a.g*sample.g,a.b*sample.b,e.r*sample.r,e.g*sample.g,e.b*sample.b,mask)
     }
   }
 })
@@ -96,10 +108,20 @@ for(const n of [LIGHT.rows,LIGHT.probeRows]){
     curve.push(p.x,p.z,Math.cos(p.heading),-Math.sin(p.heading))
   }
 }
-const params=[triangles.length/15,sources.length,LIGHT.width,LIGHT.rows,LIGHT.road,
+const params=[triangles.length/16,sources.length,LIGHT.width,LIGHT.rows,LIGHT.road,
   LIGHT.probeCols,LIGHT.probeRows,LIGHT.probeHeights.length,charts.length,
   LIGHT.lateral,LIGHT.probeSpan,...LIGHT.sun,...LIGHT.probeHeights,...AIR.shape,...AIR.base,...AIR.span]
 mkdirSync('.cache',{recursive:true})
-const data=[params,curve,charts.flat(2),sources.flat(),sky,triangles].map(x=>Buffer.from(new Float32Array(x).buffer))
+const canopy=maps.leaves.image
+const w=canopy.width,h=canopy.height
+const surface=createCanvas(w,h).getContext('2d')
+surface.drawImage(canopy,0,0)
+const rgba=surface.getImageData(0,0,w,h).data
+const alpha=Buffer.alloc(w*h)
+for(let i=0;i<w*h;i++)alpha[i]=rgba[i*4+3]
+const data=[params,curve,charts.flat(2),sources.flat(),sky,triangles,
+  [leafUV.length/6,w,h,Math.ceil(255*cutout)],leafUV].map(x=>Buffer.from(new Float32Array(x).buffer))
+data.push(alpha)
+data.push(Buffer.from(new Float32Array([plan.used,...steel]).buffer))
 writeFileSync('.cache/scene.bin',Buffer.concat(data))
-console.log('Static triangles',triangles.length/15,'lights',sources.length,'charts',charts.length)
+console.log('Static triangles',triangles.length/16,'foliage',leafUV.length/6,'lights',sources.length,'charts',charts.length)

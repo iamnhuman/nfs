@@ -13,9 +13,9 @@ const project=/* glsl */`
     vec3 p=frame[3].xyz;
     // Avoid exploding perspective derivatives when a lamp passes the eye
     // outside the frustum. Long strips can still enter it through either end.
-    float extent=.5*(length(frame[0].xyz)+length(frame[1].xyz)+length(frame[2].xyz));
-    if(p.z>-.05 || max(abs(p.x*projectionMatrix[0][0]),abs(p.y*projectionMatrix[1][1]))
-                  > -p.z*1.08+extent*5.){
+    vec3 bound=.5*(abs(frame[0].xyz)+abs(frame[1].xyz)+abs(frame[2].xyz));
+    vec2 side=(abs(p.xy)-bound.xy)*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+    if(p.z>-.05 || max(side.x,side.y)>(-p.z+bound.z)*1.08){
       clipPos=vec4(2.,2.,2.,1.);
       lampFootprint=vec4(0.);
       return;
@@ -28,7 +28,8 @@ const project=/* glsl */`
     vec2 y=scale*(v.xy-p.xy*(v.z/p.z));
     vec2 z=scale*(w.xy-p.xy*(w.z/p.z));
     float area=det2(x,y)+det2(y,z)+det2(z,x);
-    vec2 axis=length(v)>3.*max(length(u),length(w))?y:x;
+    vec2 axis=length(v)>3.*max(length(u),length(w))?y:
+             (length(w)>3.*max(length(u),length(v))?z:x);
     vec2 a=dot(axis,axis)>.0000001?normalize(axis):vec2(1.,0.);
     vec2 b=vec2(-a.y,a.x);
     float span=max(.0001,abs(dot(x,a))+abs(dot(y,a))+abs(dot(z,a)));
@@ -80,4 +81,53 @@ export function opticalLens(material){
       'diffuseColor.a*=lampCoverage();\n#include <opaque_fragment>')
   }
   return material
+}
+
+// Mixed city batches contain large glowing windows as well as small,
+// independently coloured fluorescent tubes. Preserve the former as solid
+// boxes. Only the small luminaires need subpixel integration. Run once at
+// scene assembly, never on the offline tracer's physical geometry.
+export function filterDistrictLamps(scene){
+  const work=[]
+  scene.traverse(o=>{
+    if(!o.isInstancedMesh||o.geometry.type!=='BoxGeometry')return
+    if(!(o.userData.lightSource||o.name.endsWith(' lighting')))return
+    if(o.material.isMeshBasicMaterial&&!o.material.map&&!o.material.transparent)work.push(o)
+  })
+  const matrix=new T.Matrix4(),size=new T.Vector3(),color=new T.Color()
+  const quad=new T.PlaneGeometry(1,1)
+  let total=0
+  for(const src of work){
+    const lenses=[],boxes=[]
+    for(let i=0;i<src.count;i++){
+      src.getMatrixAt(i,matrix)
+      const [,width,length]=size.setFromMatrixScale(matrix).toArray().sort((a,b)=>a-b)
+      const list=width<=.46&&length<=7?lenses:boxes
+      list.push(i)
+    }
+    if(!lenses.length)continue
+    const dst=new T.InstancedMesh(quad,opticalLens(src.material.clone()),lenses.length)
+    dst.renderOrder=-4
+    dst.name=src.name+' / diffusers'
+    dst.userData.lightSource=true
+    dst.position.copy(src.position)
+    dst.quaternion.copy(src.quaternion)
+    dst.scale.copy(src.scale)
+    const transfer=(target,indices)=>{
+      for(const [j,i] of indices.entries()){
+        src.getMatrixAt(i,matrix);target.setMatrixAt(j,matrix)
+        if(src.instanceColor){src.getColorAt(i,color);target.setColorAt(j,color)}
+      }
+      target.count=indices.length
+      target.instanceMatrix.needsUpdate=true
+      if(target.instanceColor)target.instanceColor.needsUpdate=true
+      target.computeBoundingSphere()
+    }
+    transfer(dst,lenses)
+    src.parent.add(dst)
+    if(boxes.length)transfer(src,boxes)
+    else src.removeFromParent()
+    total+=lenses.length
+  }
+  return total
 }

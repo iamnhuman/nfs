@@ -72,7 +72,9 @@ const surface=`
     vec3 dx=coatTravel-dir*dot(coatTravel,dir);
     float gantry=gantryFootprint(point,dir);
     float height=mix(10.5,4.,gantry);
-    float sweep=length(dx)*filmWater.y*max(0.,dir.y)*112./height;
+    // Outside the shed the pylons and lamps cross the reflection too.
+    // Widen just the moving, upward-looking part of the specular lobe.
+    float sweep=length(dx)*mix(.53,1.,filmWater.y)*max(0.,dir.y)*112./height;
     vec2 pixel=max(vec2(1.),spread*91.)*exp2(gloss);
     vec2 level=clamp(.5*log2(pixel*pixel+sweep*sweep),.87,5.);
     vec3 a=textureLod(oldSky,previous,level.x).rgb;
@@ -181,6 +183,12 @@ export function finish(probe,weather){
         '#include <begin_vertex>\nlacquerPoint=(modelMatrix*vec4(transformed,1.)).xyz;')
       shader.fragmentShader=surface+shader.fragmentShader
         .replace('#include <clearcoat_normal_fragment_maps>','#include <clearcoat_normal_fragment_maps>\n'+ripple)
+        .replace('#include <lights_physical_fragment>',`
+          #include <lights_physical_fragment>
+          vec3 coatX=dFdx(clearcoatNormal),coatY=dFdy(clearcoatNormal);
+          float variance=dot(coatX,coatX)+dot(coatY,coatY);
+          material.clearcoatRoughness=sqrt(sqrt(min(1.,pow4(material.clearcoatRoughness)+min(.009,.073*variance))));
+        `)
         .replace('#include <opaque_fragment>',reflections+'\n#include <opaque_fragment>')
     }
     return material

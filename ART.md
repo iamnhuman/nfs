@@ -1,6 +1,6 @@
 # Фактуры Bayside 86
 
-Все шесть исходных изображений созданы встроенным инструментом ImageGen для этой игры. Генерация выполнялась по тексту. Все изображения используются внутри сцены как текстуры. Размер каждого PNG составляет 1254 × 1254. Надписи мелким шрифтом в коллажах служат декором.
+Все восемь исходных изображений созданы встроенным инструментом ImageGen для этой игры. Генерация выполнялась по тексту. Все изображения используются внутри сцены как текстуры. Размер каждого PNG составляет 1254 × 1254. Надписи мелким шрифтом в коллажах служат декором.
 
 ## Промпт для [металла, штукатурки и афиш](public/assets/shed-diff.png)
 
@@ -64,4 +64,26 @@ Bottom left tile: exterior side wall of an old Japanese concrete apartment block
 Bottom right tile: stained grey corrugated sheet and tiled industrial wall covered with building-mounted old Japanese illuminated billboard panels for an imaginary izakaya and a record store. Deep warm crimson, vermilion, black, petrol blue offset by warm ivory. Some horizontal and some vertical real old enamel Japanese signs in an artfully organized clutter. Slight chipping and dirt, areas of dark unlit wall visible between them, vents, mounting brackets and thin conduit. No Western lettering.
 
 Essential: 4 independent ortho textures, ultra-detailed and realistic PBR photography. Each a tight square crop of approximately 9 metres across and 6 metres tall. True Japanese architecture, high res.
+```
+
+## Промпт для [бетона и окрашенной стали](public/assets/salt-diff.png)
+
+```text
+Produce ONE production game material atlas for a hyper-realistic Japanese coastal highway. The whole square image is a single flat opaque diffuse color texture map photograph. Very high definition, four LONG horizontal strips, each strip EXACTLY one quarter the total image height, no margins, borders, padding or separator lines, all extend to every edge. Orthogonal frontal scans of surfaces up close, no road, no scenery, no objects in front. PBR albedo, neutral white balance, perfectly even diffuse overcast illumination, no directionality or baked shadows. Give it intensely authentic nuanced documentary detail at multiple scales, like an environment artist's photogrammetric material library. These four horizontal panels fill the canvas top to bottom.
+TOP QUARTER from y=0% through 25%: 4:1 panoramic old light warm grey cast concrete on a sea bridge pylon. Faint trace of wooden board formwork, staggered small circular tie rod holes, subtle vertical rain runoff and lime streaks, hairline cracks. Raw concrete fills entire strip. Restrained, mostly intact, light enough to take afternoon sun.
+SECOND QUARTER from y=25% through 50%: an extremely close evenly lit view of a highway median barrier face in Japan. Weather beaten cold grey rough aggregate concrete, nearly horizontal black rubber accident scrapes running across the lower half of the panel, thin leftover faded chalky offwhite paint and old adhesive residue, dark water staining and fine chipped edges. No inscriptions. No perspective. Fill strip with the vertical face of the wall.
+THIRD QUARTER from y=50% through 75%: a continuous desaturated petrol-blue painted iron girder surface, many thousands of tiny irregular pits, dark teal peeling paint chips, a few orange rust freckles with long thin weather streaks downwards, scratches warming to dull silver, NO rivets, NO panel lines. Strongly tactile yet mostly painted, saturated only at corrosion.
+BOTTOM QUARTER from y=75% through 100%: multiscale weathered orange vermilion painted steel, peeling in a few places to dark brown iron, bleached scuffs and dirt, fine realistic mottling, abrasion. No writing, no rivets, no stripes, no joints.
+The ends of each band must match horizontally without obvious seams. Nothing but the four materials edge to edge. NO text, logos, markings, symbols, labels, perspective or watermarks, no grass or plants. Square 1:1 image.
+```
+
+## Промпт для [листвы, плюща и трав](public/assets/quay-leaves-diff.png)
+
+```text
+Generate one square production videogame foliage texture ATLAS with a completely TRANSPARENT alpha background, isolated botanical cutouts in four equal square cells, exactly two by two. The four square areas occupy respectively the four quadrants and are separated by invisible alpha padding, no drawn frames, no labels. Each plant is completely contained in its own quadrant with at least a 5 percent transparent margin. Do not crop any of the tips. High resolution sharp realistic botanical studio photography. Flat, perpendicular, unshaded natural soft overcast lighting. The branches rise upright from the bottom center of their individual tile and spread broadly to both sides. Lots of small individual leaves with irregular silhouettes, subtle realistic mid-green colour variation, tiny insect holes, occasional tan dry leaf, believable secondary twigs, and clear negative-space gaps within every spray. Do not depict entire trees or roots.
+Top left quadrant: a one metre broad irregular fan-shaped sprig from the crown of a Japanese zelkova street tree with many dozens of small muted deep green serrated pointed leaves on thin dark twigs; its slender cut stem extends down to bottom centre of the quadrant.
+Top right quadrant: another open asymmetrical zelkova canopy spray with lighter yellow-green late summer foliage, many small pointed leaves interspersed with individual twigs, a few amber tips, stem in bottom centre.
+Bottom left quadrant: broad branching spray of weathered climbing Boston ivy, green, with a few yellow tips, fine tendrils, many small tri-point leaves facing varied directions, stem at the bottom centre.
+Bottom right quadrant: uneven tuft of long individual wild river grasses with a few reddish silver seed-heads and dark dry straw, individual blades curving outward and crossing, base at the bottom centre. No soil.
+Every gap between leaves is transparent including inside the silhouettes. Pure cutouts. No background colour, no ground, no shadows outside leaves, no cast shadows, no scenery, no text, no border, no glow, no extras.
 ```

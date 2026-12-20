@@ -5,6 +5,7 @@ import {Conditions} from './conditions.js'
 // Rotate the panorama so the sun cuts across the bridge, just above the city.
 export const sun = new T.Vector3(...LIGHT.sun).normalize()
 const rotation = .687 - Math.atan2(sun.z,sun.x)
+export const panoramaRotation=rotation
 const sampleSky = `
   uniform sampler2D panorama;
   uniform vec3 sun;
@@ -188,9 +189,14 @@ export function reflectionProbe(renderer,scene,road,small,floatType,field,weathe
         vec3 e=mix(vec3(.16*energy.x+.025),4.*(a*a*energy.x+b.rgb*b.rgb*energy.y),useBake);
         e+=vec3(.429,.224,.092)*weather.w*b.a;
         float width=max(.007,fwidth(x)*.64);
-        float line=min(abs(x-8.82),abs(x-2.95)+step(4.,mod(lane.y+2.,11.)));
+        float along=max(.01,fwidth(lane.y)*.67);
+        float d=mod(lane.y+5.45,11.)-5.5;
+        float dash=smoothstep(-along,along,d+2.05)-smoothstep(-along,along,d-2.05);
+        dash=mix(dash,4.1/11.,smoothstep(2.,4.4,along));
+        vec2 band=vec2(x-8.82,x-2.95);
+        vec2 lines=smoothstep(-width,width,band+.084)-smoothstep(-width,width,band-.084);
         vec3 ground=texture2D(paving,lane*.196).rgb*.36;
-        ground=mix(ground,vec3(.59),1.-smoothstep(.083-width,.083+width,line));
+        ground=mix(ground,vec3(.59),max(lines.x,lines.y*dash));
         gl_FragColor=vec4(mix(ground*e+.008,fogColor,smoothstep(54.,405.,depth)),1.);
       }`
   }))

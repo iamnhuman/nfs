@@ -36,7 +36,7 @@ const fetchBlob=globalThis.fetch
 globalThis.fetch=(resource,...opts)=>{
   const url=resource.url??String(resource)
   if(pages&&url.startsWith(baseURI+'public/assets/')){
-    const path=url.slice(baseURI.length)
+    const path=url.slice(baseURI.length).split('?')[0]
     assert.ok(names.includes(path.split('/').at(-1)))
     requested.add(path)
     return Promise.resolve(new Response(readFileSync(path)))
@@ -95,7 +95,8 @@ if(process.argv.includes('--gpu')){
     return c
   }
   Object.assign(globalThis,{
-    document:{baseURI,documentElement:{dataset:{publicRoot:pages?live.match(/data-public-root="([^"]+)"/)[1]:null}},
+    document:{baseURI,documentElement:{dataset:{publicRoot:pages?live.match(/data-public-root="([^"]+)"/)[1]:null,
+      lightVersion:pages?live.match(/data-light-version="([^"]+)"/)[1]:null}},
       addEventListener(){},createElement:element,createElementNS:(_,tag)=>tag==='img'?image():element(),
       getElementById:id=>controls[id],querySelectorAll:q=>q==='script[data-bayside-asset]'?data:[]},
     window:{addEventListener:(name,fn)=>{events[name]=fn}},

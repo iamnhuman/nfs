@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {LIGHT} from './bake-layout.js'
+import {sampleSteel} from './structural-light.js'
 import {reflectedHeadlamps,maxBounces} from './bounce.js'
 
 const {width,rows,probeCols:nx,probeRows:nz,probeHeights:heights}=LIGHT
@@ -28,6 +29,7 @@ const atlasShader=`
   uniform vec2 energy;
 `
 const interpolants={
+  steel:'vec2 luxUV=vSteelLight;',
   road:`vec2 luxUV=vec2(clamp((.5+lane.x/20.8)*56.,.5,55.5)/128.,lane.y*inverseLength);`,
   barrier:`vec2 luxUV=vec2(vBakeUV.x/128.,vBakeUV.y);`,
   props:`
@@ -203,6 +205,11 @@ export class IrradianceField {
     Object.assign(shader.uniforms,this.uniforms)
     let vert=shader.vertexShader,frag=shader.fragmentShader
     let head='uniform float useBake;\n'+reflectedHeadlamps
+    if(type==='steel'){
+      head+='varying vec2 vSteelLight;\n'
+      vert='attribute vec4 steelChart; varying vec2 vSteelLight;\n'+vert.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n'+sampleSteel)
+    }
     if(type==='barrier'){
       head+='varying vec2 vBakeUV;\n'
       vert='attribute vec2 bakeUV; varying vec2 vBakeUV;\n'+vert.replace('#include <begin_vertex>',
@@ -236,6 +243,7 @@ export class IrradianceField {
       vec4 luminaire=texture2D(practicalMap,luxUV);
       float exposureSky=solar.a;
       vec3 fieldIrr=4.*(solar.rgb*solar.rgb*energy.x+luminaire.rgb*luminaire.rgb*energy.y);
+      ${type==='steel'?'fieldIrr+=vec3(.006,.008,.012)*energy.x;':''}
     `
     // The sun is filtered by the moving PCF map nearby. Smoothly hand off to
     // pretraced static visibility at distance, where the live map has no data.
@@ -247,7 +255,7 @@ export class IrradianceField {
       const spot='getSpotLightInfo( spotLight, geometryPosition, directLight );'
       lights=lights.replace(spot,spot+'\nif(directLight.visible)directLight.color*=beamVisibility(spotLight.position);')
     }
-    if(type==='road'||type==='barrier'){
+    if(type==='road'||type==='barrier'||type==='steel'){
       lights=lights.replace('getDirectionalLightInfo( directionalLight, directLight );',`
         getDirectionalLightInfo( directionalLight, directLight );
         directLight.color *= mix(1.,luminaire.a,smoothstep(22.,43.,length(vViewPosition))*useBake);

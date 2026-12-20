@@ -72,9 +72,25 @@ struct Box {
         return max(0.f,near.peak())<=min(t,min(far.x,min(far.y,far.z)));
     }
 };
+// The same texture cutouts must admit skylight, direct sun and secondary
+// paths. Only leaf triangles have UVs, keeping opaque primitives at 64 bytes.
+struct Foliage {
+    struct Coords { float ax,ay,bx,by,cx,cy; };
+    vector<Coords> coords;
+    int width=0,height=0,threshold=0;
+    vector<uint8_t> alpha;
+    bool visible(int i,float u,float v)const{
+        const auto& t=coords[i];
+        const float a=1.f-u-v;
+        const int x=int(width*sat(a*t.ax+u*t.bx+v*t.cx));
+        const int y=int(height*sat(1.f-a*t.ay-u*t.by-v*t.cy));
+        return alpha[min(y,height-1)*width+min(x,width-1)]>=threshold;
+    }
+};
 struct Triangle {
     V a,b,c,albedo,emit;
-    float hit(const Ray& r)const{
+    float mask;
+    float hit(const Ray& r,const Foliage& leaves)const{
         const V p=cross(r.d,c);
         const float det=dot(b,p);
         if(fabsf(det)<1.e-9f)return INF;
@@ -85,7 +101,8 @@ struct Triangle {
         const float v=dot(r.d,q)*inv;
         if(v<0||u+v>1)return INF;
         const float t=dot(c,q)*inv;
-        return t>.002f?t:INF;
+        if(t<=.002f)return INF;
+        return mask<0.f||leaves.visible(int(mask),u,v)?t:INF;
     }
 };
 struct Node {Box bounds;int first,count,left,right,axis;};
@@ -93,6 +110,7 @@ struct Lit {V p,rgb;float radius;V normal;};
 struct Curve {float x,z,nx,nz;};
 struct Chart {float row;V p,u,v,n;};
 struct BVH {
+    Foliage leaves;
     vector<Triangle> tris;
     vector<Node> nodes;
     struct Prim {Box box;V center;int index;};
@@ -161,7 +179,7 @@ struct BVH {
             if(n.count){
                 for(int i=n.first;i<n.first+n.count;i++){
                     const auto& tr=tris[i];
-                    const float d=tr.hit(r);
+                    const float d=tr.hit(r,leaves);
                     if(d<t){
                         if(any)return &tr;
                         t=d;result=&tr;
@@ -311,6 +329,27 @@ int main(int argc,char** argv){
     vector<Chart> charts;
     readVec(in,center,h);readVec(in,rail,nz);readVec(in,charts,numCharts);
     readVec(in,world.sources,lights);readVec(in,world.hdr,512*128);readVec(in,world.bvh.tris,triangles);
+    auto& leaves=world.bvh.leaves;
+    const int mapped=get();
+    leaves.width=get();leaves.height=get();leaves.threshold=get();
+    if(mapped<0||mapped>triangles||leaves.width<1||leaves.width>8192||
+       leaves.height<1||leaves.height>8192)throw runtime_error("Bad leaf atlas");
+    readVec(in,leaves.coords,mapped);
+    readVec(in,leaves.alpha,leaves.width*leaves.height);
+    for(const auto& t:world.bvh.tris)
+        if(t.mask>=mapped)throw runtime_error("Unknown leaf UV index");
+    const int firstRow=numCharts*512;
+    const int sections=get();
+    struct Surface { V p,n; };
+    vector<Surface> girders(w*(h-firstRow));
+    for(int i=0;i<sections;i++){
+        const int index=int(get())-firstRow*w;
+        if(index<0||index>=int(girders.size())||index%w<64)
+            throw runtime_error("Invalid steel chart address");
+        auto& s=girders[index];
+        if(dot(s.n,s.n)>.1f)throw runtime_error("Overlapping steel chart");
+        s.p={get(),get(),get()};s.n={get(),get(),get()};
+    }
     world.prepare();
     cout<<"BVH with "<<world.bvh.nodes.size()<<" nodes, "<<lights<<" sources, "<<seconds()<<" s"<<endl;
     if(const char* path=getenv("AIR_FILE")){
@@ -375,8 +414,11 @@ int main(int argc,char** argv){
                     p=V{c.x,y,c.z}+across*(sign*(limit-.015f+sat((y-.19f)/.48f)*.23f));
                     n=across*(-sign);
                 }
+            }else if(j>=firstRow){
+                const auto& s=girders[(j-firstRow)*w+i];
+                if(dot(s.n,s.n)<.5f)continue;
+                p=s.p;n=s.n;
             }else{
-                if(j/512>=numCharts)continue;
                 const Chart& ch=charts[j/512];
                 p=ch.p+ch.u*((j-ch.row+.5f)/512)+ch.v*((i-64+.5f)/float(w-64));
                 n=unit(ch.n);p+=n*.026f;
@@ -407,6 +449,9 @@ int main(int argc,char** argv){
         for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
             const int s=i+x,t=(j+y+h)%h;
             if(s<start||s>=stop||(start>=64&&t/512!=j/512))continue;
+            // Adjacent faces can refer to entirely different supports.
+            // Interpolate along the strip only during rendering.
+            if(i>=64&&j>=firstRow&&(x||y))continue;
             const auto& other=map[t*w+s];
             float weight=(x?.45f:1.f)*(y?.45f:1.f)*expf(-fabsf(center.sky-other.sky)*8);
             c+=other.light*weight;total+=weight;

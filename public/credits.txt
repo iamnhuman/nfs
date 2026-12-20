@@ -18,9 +18,10 @@ https://github.com/prexjhonverdeflor/3d-toyota/blob/main/public/models/toyota/sc
 
 This work is based on "Toyota AE86 Sprinter Trueno Zenki" (https://sketchfab.com/3d-models/toyota-ae86-sprinter-trueno-zenki-a5737bf3cc9b4179a6e5ebe173ff70d9) by Martin Trafas (https://sketchfab.com/Bexxie) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
 
-Фактуры депо, витрин, жилых домов, офисов и панциря
+Фактуры депо, витрин, домов, офисов, панциря, мостов и растений
 Атласы shed-diff.png, shops-diff.png, homes-diff.png, office-diff.png,
-quay-diff.png и chitin-diff.png созданы для Bayside 86 с помощью встроенного
+quay-diff.png, chitin-diff.png, salt-diff.png и quay-leaves-diff.png
+созданы для Bayside 86 с помощью встроенного
 ImageGen. Тексты запросов сохранены в ART.md проекта.
 Модель Левиафана, сценография, разрушения и анимация созданы для игры.
 

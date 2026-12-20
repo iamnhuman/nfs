@@ -79,7 +79,7 @@ const shader=`
     float edge=min(min(limit.x,limit.y),limit.z);
     if(edge<=0.)return farVisibility;
     float z=unpackRGBAToDepth(textureLod(sunDepth,coord.xy,0.));
-    return mix(farVisibility,step(coord.z-.000038,z),smoothstep(0.,.036,edge));
+    return mix(farVisibility,smoothstep(coord.z-.000132,coord.z+.000039,z),smoothstep(0.,.036,edge));
   }
   vec3 headlights(vec3 p,vec4 pose){
     vec2 r=p.xz-pose.xy;
@@ -127,9 +127,14 @@ const shader=`
       float solar=conditions.w>.001?visibility(s,distant):0.;
       float h=clamp(1.06-p.y*.039,.14,1.);
       float drifting=textureLod(noiseTex,p*.013+vec3(time*.0017,-time*.00055,0.),0.).r;
-      float density=(.00093+.0011*conditions.y+inShed*.00335)*h*(.59+.82*drifting);
+      // Moisture drifts up off the inlet, below the open steel roof.
+      // Modulate extinction in world space so a camera pan cannot drag the
+      // lit volume with it. Sun visibility still comes from the real trusses.
+      vec2 port=abs((p.xz-vec2(-279.,285.))/vec2(86.,38.));
+      float south=(1.-smoothstep(.67,1.05,max(port.x,port.y)))*(1.-smoothstep(4.,17.,p.y));
+      float density=(.00086+.0011*conditions.y+inShed*.00382+south*.00204)*h*(.51+.98*drifting);
       vec3 ground=mix(vec3(.106,.133,.166),vec3(.014,.025,.044),conditions.x);
-      vec3 incident=key*solar+ground*(1.-.74*inShed);
+      vec3 incident=key*solar+ground*(1.-.74*inShed-.39*south);
       // A phase-averaged term for the many stationary lamps.
       incident+=grid.rgb*grid.rgb*electric*1.27324;
       if(p.y<4.4){

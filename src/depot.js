@@ -2,6 +2,7 @@ import * as T from 'three'
 import {LIGHT,source} from './bake-layout.js'
 import {pt,rotation,structure,seeded,panel} from './structure.js'
 import {serviceBays} from './workshop.js'
+import {depotGlass} from './glazing.js'
 
 const {lo,hi,side,bay}=LIGHT.hall
 const black=0x212529,iron=0x39474b,oxide=0x843829,aqua=0x396762,
@@ -56,8 +57,7 @@ export function addDepot(scene,maps){
   const standard=(name,roughness,metalness)=>new T.MeshStandardMaterial({name,roughness,metalness})
   const steel=standard('Oxidized metal',.59,.48)
   const surface=standard('Painted concrete',.85,.01)
-  const glass=standard('Glazing',.21,.38)
-  Object.assign(glass,{transparent:true,opacity:.24,depthWrite:false})
+  const glass=depotGlass(maps)
   const lit=new T.MeshBasicMaterial({name:'Luminous tubes'})
   const label=directory(),warning=notice()
   const board=panel(512,192,(c,w,h)=>{

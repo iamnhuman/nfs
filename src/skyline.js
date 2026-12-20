@@ -298,6 +298,10 @@ export function addSkyline(scene,weather,maps={},strikes){
             const tower=!sunGap&&row>0&&rand()<(row===1?.24:.44)
             let h=tower?68+rand()*92:14+rand()*(row?41:23)
             if(sunGap)h=10+rand()*13
+            // Continue the solar corridor to the last block of the skyline.
+            // Give its roof plant and aerials headroom below the sunset.
+            if(shore==='north'&&pz< -155&&Math.abs(worldX-(186-z-pz)*.53)<w*.5+11)
+              h=Math.min(h,(186-z-pz)*.18-27)
             if(shore==='north'&&worldX>-156&&worldX<106)h=Math.min(h,42+rand()*22)
             if(h>62){
               highrise(batch,px,pz,w,d,h,rand,beacon,row)

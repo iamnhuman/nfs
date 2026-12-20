@@ -27,4 +27,4 @@ function region(start,end){
   return {road:start+'…'+end+' m',samples:count,sky:v[3],sun:v[7],day:v.slice(0,3).join(' '),electric:v.slice(4,7).join(' ')}
 }
 console.log('Indirect light • '+field.samples+' directions per texel • '+track.length.toFixed(2)+' m')
-console.table([region(-4,4),region(8,68),region(97,128),region(865,925),region(1040,1090),region(1480,1530)])
+console.table([region(-4,4),region(8,68),region(97,128),region(865,925),region(1040,1090),region(1324,1468),region(1480,1530)])

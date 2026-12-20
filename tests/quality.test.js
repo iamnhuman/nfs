@@ -1,7 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {HalfFloatType,UnsignedByteType} from 'three'
-import {sampleCount,FrameBudget} from '../src/quality.js'
+import {sampleCount,FrameBudget,reflectionSize} from '../src/quality.js'
+
+test('planar MSAA follows the supported main mode and scales down at high DPI',()=>{
+  const high=reflectionSize(1280,720,0,false,true,'MSAA')
+  assert.deepEqual(high,{w:845,h:476,samples:2})
+  const large=reflectionSize(2880,1440,1,false,true,'MSAA')
+  assert.ok(large.w*large.h<1370000&&large.samples===2)
+  assert.equal(reflectionSize(1280,720,2,false,false,'MSAA').samples,0)
+  assert.equal(reflectionSize(1280,720,1,true,true,'MSAA').samples,0)
+  for(const mode of ['FXAA','TAA','Выкл'])assert.equal(reflectionSize(1280,720,0,false,true,mode).samples,0)
+})
 
 test('MSAA requires matching renderable colour and depth sample counts',()=>{
   const formats={colour:[4,2],depth:[2],hdr:[]}

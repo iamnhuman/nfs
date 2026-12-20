@@ -9,9 +9,11 @@ export function distanceFilter(scene){
   const inverse=new T.Matrix4()
   scene.updateMatrixWorld(true)
   scene.traverse(o=>{
-    if(!o.isInstancedMesh||o.count<24||o.material.isMeshBasicMaterial)return
+    if(!o.isInstancedMesh||o.count<24||o.material.isMeshBasicMaterial||o.userData.mobile)return
     const original=o.instanceMatrix.array.slice()
     const colors=o.instanceColor?.array.slice()
+    const chart=o.geometry.attributes.steelChart
+    const lighting=chart?.array.slice()
     const max=o.count,spans=new Float32Array(max)
     let smallest=Infinity
     for(let i=0;i<max;i++){
@@ -28,8 +30,9 @@ export function distanceFilter(scene){
     o.computeBoundingSphere()
     o.instanceMatrix.setUsage(T.DynamicDrawUsage)
     o.instanceColor?.setUsage(T.DynamicDrawUsage)
+    chart?.setUsage(T.DynamicDrawUsage)
     const cost=(o.geometry.index?.count||o.geometry.attributes.position.count)/3
-    batches.push({o,max,spans,original,colors,retained:new Uint8Array(max).fill(1),cost})
+    batches.push({o,max,spans,original,colors,chart,lighting,retained:new Uint8Array(max).fill(1),cost})
   })
   const last=new T.Vector3(Infinity,0,Infinity)
   let level=-1,removed=0
@@ -39,7 +42,7 @@ export function distanceFilter(scene){
     level=quality
     last.set(car.x,1.38,car.z)
     removed=0
-    for(const {o,original,max,spans,retained,colors,cost} of batches){
+    for(const {o,original,max,spans,retained,colors,chart,lighting,cost} of batches){
       origin.copy(last).applyMatrix4(inverse.copy(o.matrixWorld).invert())
       let count=0,changed=false
       for(let i=0;i<max;i++){
@@ -52,6 +55,7 @@ export function distanceFilter(scene){
         if(changed){
           for(let j=0;j<16;j++)o.instanceMatrix.array[16*count+j]=original[offset+j]
           if(colors)for(let j=0;j<3;j++)o.instanceColor.array[3*count+j]=colors[3*i+j]
+          if(lighting)for(let j=0;j<4;j++)chart.array[4*count+j]=lighting[4*i+j]
         }
         count++
       }
@@ -60,6 +64,7 @@ export function distanceFilter(scene){
         o.visible=!!count
         o.instanceMatrix.needsUpdate=true
         if(colors)o.instanceColor.needsUpdate=true
+        if(chart)chart.needsUpdate=true
       }
       removed+=(max-count)*cost
     }

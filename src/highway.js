@@ -1,7 +1,9 @@
 import * as T from 'three'
-import { HALF_WIDTH as W,angleDiff } from './track.js'
+import { HALF_WIDTH as W,angleDiff,gantries } from './track.js'
 import { source } from './bake-layout.js'
 import { opticalLens } from './emitters.js'
+import { medianWear,patina } from './bridge-materials.js'
+import { bridgeHardware } from './viaduct.js'
 
 const V = (x,y,z)=>new T.Vector3(x,y,z)
 const at = (p, y, side=0, forward=0)=>V(p.x+Math.cos(p.heading)*side-Math.sin(p.heading)*forward,y,p.z-Math.sin(p.heading)*side-Math.cos(p.heading)*forward)
@@ -112,6 +114,7 @@ function barriers(scene,track,maps) {
   const mat=new T.MeshStandardMaterial({map:maps.concrete,normalMap:maps.concreteNormal,
     vertexColors:true,normalScale:new T.Vector2(.42,.42),side:T.DoubleSide,roughness:.8})
   mat.userData.lightChart='barrier'
+  medianWear(mat,maps.bridge,track.length,Math.ceil(track.length/3.7))
   const mesh=new T.Mesh(geo,mat)
   mesh.castShadow=mesh.receiveShadow=true
   scene.add(mesh)
@@ -119,10 +122,12 @@ function barriers(scene,track,maps) {
 
 export function buildHighway(scene,track,maps,{bake=false}={}){
   const {box,beam,commit}=parts(scene,bake)
-  const steel=metal(0x89959c),dark=metal(0x383d43,.68,.35),rust=metal(0x983824,.62,.37)
-  const cement=metal(0x948e86,.89,.03),cable=metal(0x9da9ab,.55,.27)
+  const steel=metal(0x798686,.55,.48),dark=metal(0x343b3f,.68,.35)
+  const rust=patina(metal(0xb6482a,.62,.37),maps.bridge,2)
+  const cement=patina(metal(0xb0aca3,.81,.03),maps.bridge,0),cable=metal(0x868b8d,.67,.22)
   const warm=light(0xffbe74,9),cold=light(0x9de3ff,6),red=light(0xff2913,5)
   const amber=light(0xff740e,2.7)
+  const hardware=bridgeHardware({box,beam},maps,{steel,dark,rust,warm})
   const signs=[directionSign('湾 岸 線','Bayshore','B'),directionSign('新   港','Shinko','K5'),
     directionSign('大 黒 町','Daikoku','K1'),directionSign('横    浜','Yokohama','K3')]
   const arrows=[chevron(-1),chevron(1)]
@@ -204,7 +209,11 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
       box(steel,edge(m,.95),.113,.49,.11,p.heading)
       beam(steel,edge(m,1.13),edge(next,1.13),.101)
       box(dark,edge(m,.37,.11),.046,.77,.033,p.heading)
-      if(i%2===0)box(side>0?amber:cold,edge(m,.67,.24),.055,.096,.27,p.heading)
+      if(i%2===0){
+        // The glass is in front of the bevel, with a recessed rubber gasket.
+        box(dark,edge(m,.67,.244),.086,.152,.362,p.heading)
+        box(side>0?amber:cold,edge(m,.67,.184),.055,.096,.27,p.heading)
+      }
       if(danger && i%2===0){
         box(dark,edge(m,1.49),.084,1.52,.081,p.heading)
         box(arrows[side>0?0:1],edge(m,1.97,.39),1.93,1.36,.068,p.heading-side*.83)
@@ -217,12 +226,20 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
     for(let d=7;d<track.length;d+=32){
       if(d<85||d>track.length-22) continue
       const p=track.at(d)
-      const pos=(h,x)=>at(p,h,side*x)
+      const pos=(h,x,f=0)=>at(p,h,side*x,f)
       box(dark,pos(1.32,10.91),.32,1.29,.32,p.heading)
+      box(steel,pos(.83,10.91),.446,.087,.579,p.heading)
+      box(steel,pos(1.28,10.74),.034,.55,.238,p.heading)
+      box(dark,pos(1.382,10.716),.03,.08,.124,p.heading)
+      for(const k of [-1,1])box(steel,pos(.92,10.797,k*.224),.088,.114,.081,p.heading)
+      for(const y of [1.95,4.36,7.931])beam(dark,pos(y-.073,10.91),pos(y+.073,10.91),y<2?.36:.237)
       beam(steel,pos(.72,10.91),pos(8.1,10.91),.164,true)
       beam(steel,pos(8.07,10.91),pos(9.18,10.08),.137,true)
       beam(steel,pos(9.16,10.1),pos(9.52,8.27),.13)
       box(dark,pos(9.52,8.04),1.88,.145,.53,p.heading)
+      box(steel,pos(9.641,8.18),1.47,.126,.427,p.heading)
+      box(dark,pos(9.75,8.493),.68,.097,.326,p.heading)
+      for(const k of [-1,1])box(steel,pos(9.472,8.037,k*.249),1.91,.077,.042,p.heading)
       box(warm,pos(9.438,8.02),1.61,.044,.434,p.heading)
       source(scene,pos(9.32,8.02).toArray(),[1,.486,.186],88,.87,[-side*.22*Math.cos(p.heading),-1,side*.22*Math.sin(p.heading)])
       box(rust,pos(1.77,10.912),.203,.42,.199,p.heading)
@@ -238,8 +255,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
   }
 
   // Gantries with paired destination boards and downlights.
-  const bridgeSigns=[111,459,562,787,1015,1308,1526,1760]
-  bridgeSigns.forEach((m,i)=>{
+  gantries.forEach((m,i)=>{
     const p=track.at(m),h=p.heading
     const loc=(x,y,z=0)=>at(p,y,x,z)
     for(const s of [-1,1]){
@@ -259,14 +275,19 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
   })
 
   // Twin diamond-shaped cable-stayed pylons.
-  for(const z of [37,-70]){
+  for(const [id,z] of [37,-70].entries()){
+    hardware.portal(z,id)
     for(const k of [-1,1]){
       const leg=(x,y,d=0)=>V(k*x,y,z+d)
       beam(cement,leg(13,-9),leg(13,14),2.25,true,3.7)
       beam(cement,leg(13,13),leg(2.1,54),2.22,true,3.62)
       beam(steel,leg(11.95,13,1.84),leg(1.15,53,1.84),.26)
-      beam(cold,leg(12.9,14,1.85),leg(2.55,53,1.85),.099)
-      beam(cold,leg(12.9,14,-1.85),leg(2.55,53,-1.85),.099)
+      // Recessed modular LED strips between the collars. Projecting each
+      // section separately also works when the camera is under the pylon.
+      for(const face of [-1,1]){
+        const point=t=>leg(12.9-10.35*t,14+39*t,face*1.873)
+        for(let i=0;i<16;i++)beam(cold,point(i/16),point((i+.973)/16),.099,false,.059)
+      }
       box(rust,leg(2.1,54.8),2.26,1.9,3.63)
       box(red,leg(2.1,55.91),.37,.56,.38)
       for(const s of [-1,1])for(let i=0;i<13;i++){
@@ -275,12 +296,17 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
         const base=leg(11.59,.1,s*(9+i*3.63))
         beam(cable,top,base,.114)
         beam(steel,base,base.clone().lerp(top,.087),.28)
+        hardware.anchor(base,top,i%3===0)
         if(i%3===0) box(warm,base.clone().lerp(top,.092),.23,.15,.22)
       }
     }
     box(cement,V(0,53,z),5.45,2,3.65)
     box(cement,V(0,14.2,z),26.58,1.28,3.66,0,true)
-    for(const s of [-1,1]) box(cold,V(0,13.95,z+s*1.837),24,.037,.036)
+    for(const s of [-1,1]){
+      // The lens is on the lip of the service deck, clear of its uprights.
+      box(dark,V(0,13.59,z+s*3.222),24.05,.106,.095)
+      box(cold,V(0,13.59,z+s*3.301),24,.037,.036)
+    }
   }
 
   // Rail viaduct crosses the circuit twice, high enough to clear every gantry.

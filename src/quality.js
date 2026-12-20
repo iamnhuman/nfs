@@ -33,3 +33,11 @@ export function sampleCount(renderer,type){
   // WebGL may promote a request for 2 samples to 4 on both attachments.
   return samples&&samples===first(depth)?2:0
 }
+
+// Do not toggle multisampling when a DPR or a dynamic-resolution step
+// crosses the budget. Cap the area of the secondary buffer instead.
+export function reflectionSize(w,h,quality,small,high,filter){
+  const samples=high&&!small&&filter==='MSAA'?2:0
+  const scale=samples?Math.min(.66,Math.sqrt(1360000/(w*h))):quality===2?.41:small?.49:.66
+  return {w:Math.max(1,Math.ceil(w*scale)),h:Math.max(1,Math.ceil(h*scale)),samples}
+}

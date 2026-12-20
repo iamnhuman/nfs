@@ -1,8 +1,13 @@
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
-import { HALF_WIDTH } from './track.js'
+import { HALF_WIDTH,gantries } from './track.js'
 import { Conditions } from './conditions.js'
 import { LIGHT } from './bake-layout.js'
+
+// Encode the distance to the nearest painted sign. Step boundaries fall
+// midway between gantries, always outside the visible part of an arrow.
+const arrowStation=gantries.slice(1).reduce((s,m,i)=>
+  s+'+'+(m-gantries[i]).toFixed(1)+'*step('+((m+gantries[i])*.5-22).toFixed(1)+',v)',(gantries[0]-22).toFixed(1))
 
 // The reflector's local XY plane becomes the XZ driving surface. U is lateral
 // distance and V follows the arc, so the paint and tyre grooves bend with it.
@@ -36,8 +41,10 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
   // virtual camera keeps cables, window bars and illuminated signs from
   // oscillating between mirror pixels when the driver is stationary.
   const reflect=road.onBeforeRender
+  const focalScale={value:1}
   road.onBeforeRender=function(renderer,scene,camera){
     const p=camera.projectionMatrix.elements
+    focalScale.value=.5*Math.abs(p[5])
     const x=p[8],y=p[9]
     p[8]=p[9]=0
     try{reflect.call(this,renderer,scene,camera)}
@@ -57,7 +64,7 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
   for(const t of [maps.asphalt,maps.roughness,maps.normal]) t.repeat.setScalar(1/5.1)
   road.material.onBeforeCompile = shader=>{
     Object.assign(shader.uniforms,{
-      textureMatrix,mirrorTex:tDiffuse,oldTar:{value:maps.cracks},pose:{value:pose},brake,clock,
+      textureMatrix,mirrorTex:tDiffuse,oldTar:{value:maps.cracks},pose:{value:pose},brake,clock,focalScale,
       climate:weather.uniform,
       partnerPose:{value:partnerPose},partnerState:{value:partnerState},
     })
@@ -78,13 +85,27 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
       uniform vec4 pose;
       uniform vec4 partnerPose;
       uniform vec2 partnerState;
-      uniform float brake,clock;
+      uniform float brake,clock,focalScale;
       uniform vec4 climate;
       varying vec4 projMirror;
       varying vec2 lane;
       varying vec2 roadXZ;
       float stripe(float d, float width, float pixel) {
-        return 1.-smoothstep(width-pixel,width+pixel,abs(d));
+        // Difference of two integrated edges. In the distance a narrow
+        // marking loses contrast in proportion to its projected area.
+        return smoothstep(-pixel,pixel,d+width)-smoothstep(-pixel,pixel,d-width);
+      }
+      float repeatPaint(float s,float pitch,float halfWidth,float pixel){
+        float d=mod(s+pitch*.5,pitch)-pitch*.5;
+        float c=stripe(d,halfWidth,pixel);
+        return mix(c,2.*halfWidth/pitch,smoothstep(.18,.4,pixel/pitch));
+      }
+      float directionArrow(float v,float across,float px,float pv){
+        float along=v-(${arrowStation});
+        float stem=stripe(across,.163,px)*stripe(along+.28,2.39,pv);
+        float delta=along+across*2.06;
+        float head=stripe(delta-2.142,.613,pv+2.06*px)*stripe(across,.924,px);
+        return max(head,stem)*(1.-smoothstep(.58,2.,pv));
       }
       vec3 footprint(vec3 lit,vec4 frame,float stopping){
         vec2 delta=roadXZ-frame.xy;
@@ -138,7 +159,9 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
       #include <map_fragment>
       float v=lane.y;
       float x=abs(lane.x);
-      float pixel=clamp(fwidth(lane.x)*.6,.002,.15);
+      float pixel=max(.002,fwidth(lane.x)*.67);
+      float gauge=max(.004,fwidth(v)*.66);
+      float closeRange=1.-smoothstep(.11,.62,gauge);
       vec3 cracked = texture2D(oldTar,roadXZ*.112).rgb;
       float wear = texture2D(map,roadXZ*vec2(.07,.13)).g;
       float big = texture2D(oldTar, roadXZ*.031).g;
@@ -149,8 +172,21 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
       float damp=climate.z-.113*shed;
       float rut=abs(mod(lane.x+2.95,5.9)-2.95);
       float wornTracks=1.-smoothstep(.086,.36,abs(rut-.78));
+      // Long aggregate changes and wheel-polished bands change how a film
+      // of water catches the light. Keep the shape fixed in road space.
+      float polish=texture2D(oldTar,vec2(lane.x*.079,v*.011)).g;
+      float pathPressure=smoothstep(.047,.178,polish);
+      float dampStrip=smoothstep(.17,.64,abs(rut-.767))-.41;
+      float patchU=lane.x+.27*sin(v*.073)+.086*sin(v*.339);
+      float lanePatch=repeatPaint(patchU-1.83,7.59,1.11,pixel);
+      float laneLength=repeatPaint(v+2.37*lane.x,81.4,4.05,gauge+pixel*2.37);
+      float asphaltPatch=lanePatch*laneLength*closeRange;
+      float repaired=sin(v*.39+lane.x*.9)*.15+.043*sin(3.32*v-lane.x)+.096*(cracked.g-.15);
+      float tarCoat=repeatPaint(patchU+repaired-2.92,7.59,.031,pixel+.086*gauge);
+      tarCoat*=smoothstep(.061,.135,polish)*(1.-smoothstep(.05,.31,gauge));
       float tide=texture2D(oldTar,roadXZ*vec2(.046,.037)+.219).b;
-      float basin=wear*.32+big*1.15+tide*.62-cracked.r*.48+.024*wornTracks;
+      float basin=wear*.32+big*1.15+tide*.62-cracked.r*.48+.024*wornTracks
+        +.045*(pathPressure-.5)-.027*asphaltPatch-.022*dampStrip;
       float flood=basin+(damp-.81)*.38;
       float lip=.037+min(.068,fwidth(flood)*.63);
       float water=smoothstep(.227-lip,.227+lip,flood);
@@ -160,20 +196,23 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
         splash=rain*impacts*(1.-smoothstep(6.,26.,length(vViewPosition)));
       }
       // Three lanes, ribbed shoulder, broken enamel, expansion strips.
-      float paint = max(stripe(x-8.82,.095,pixel),
-        stripe(x-2.95,.084,pixel)*(1.-smoothstep(4.,4.12,mod(v+2.,11.))));
+      float dash=repeatPaint(v-.05,11.,2.05,gauge);
+      float paint=max(stripe(x-8.82,.095,pixel),stripe(x-2.95,.084,pixel)*dash);
+      float guide=directionArrow(v,rut,pixel,gauge)*(1.-smoothstep(7.11,8.,x));
+      float eye=repeatPaint(v-3.22,22.,.066,gauge)*stripe(x-2.95,.061,pixel)*closeRange;
+      float baseEye=repeatPaint(v-3.22,22.,.103,gauge)*stripe(x-2.95,.092,pixel)*closeRange;
       // Old timing paint has been ground into the aggregate by launches.
-      float gauge=clamp(fwidth(v)*.55,.004,.24);
       float front=stripe(v-2.68,.168,gauge);
       float boxEdge=stripe(rut-1.25,.061,pixel)*(1.-smoothstep(1.35,1.44,abs(v-.85)));
       float boxTop=stripe(v-2.22,.061,gauge)*(1.-smoothstep(1.23,1.28,rut));
       paint=max(paint,max(max(boxEdge,boxTop),front)*(1.-smoothstep(8.55,8.64,x)));
       float border = stripe(x-9.22,.065,pixel);
-      float rumble = stripe(x-9.84,.51,pixel)*smoothstep(-.09,.09,-sin(v*2.094395));
-      float join = stripe(mod(v+7.,49.)-24.5,.048,max(pixel,.006));
+      float rumble=stripe(x-9.84,.51,pixel)*repeatPaint(v+.75,3.,.75,gauge);
+      float join=repeatPaint(v-17.5,49.,.048,gauge);
+      float steelEdge=repeatPaint(v-17.5,49.,.131,gauge)-repeatPaint(v-17.5,49.,.073,gauge);
       float groove = .96*wornTracks;
       float arc = .9*sin(v*.091)+2.65*sin(v*.035);
-      float rubber = stripe(abs(lane.x-arc)-.715,.095,.055);
+      float rubber=stripe(abs(lane.x-arc)-.715,.095,pixel+.056);
       float driftDistance=length((roadXZ-vec2(1.53,151.83))*vec2(1.,.87));
       float scuff=stripe(abs(driftDistance-5.47)-.71,.113,.045+pixel)*
         smoothstep(.01,.17,big+wear*.74)*(1.-smoothstep(.06,.31,gauge));
@@ -184,15 +223,19 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
       float inset=stripe(channel.x,.206,pixel)*stripe(channel.y,.544,gauge);
       float slots=stripe(mod(drainZ+.045,.09)-.045,.029,min(.041,gauge))*
         (1.-stripe(channel.x,.019,pixel))*(1.-smoothstep(.025,.082,gauge));
-      float bolt=1.-smoothstep(.013,.021+pixel,length(channel-vec2(.224,.557)));
+      float bolt=(1.-smoothstep(.013,.021+pixel,length(channel-vec2(.224,.557))))*closeRange;
       diffuseColor.rgb *= (.225 + min(1.,cracked.r*4.)*.38 + big*.3)
         *(1.16-.31*damp-.29*water)
-        *(1.-.3*groove-.46*rubber*smoothstep(.1,.65,sin(v*.063)))*(1.-.39*scuff);
+        *(1.-.3*groove-.46*rubber*smoothstep(.1,.65,sin(v*.063)))*(1.-.39*scuff)
+        *(1.-.28*asphaltPatch-.45*tarCoat)*(.91+.17*pathPressure);
       float chips = smoothstep(.015,.18,cracked.g+diffuseColor.g*.54);
+      paint=max(paint,guide*(.45+.54*chips));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.61,.65,.62),paint*(.26+.74*chips));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.83,.31,.04),border*chips);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.53,.057,.016),rumble*.8*chips);
       diffuseColor.rgb*=1.-.64*join;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.112,.124,.134),steelEdge*.89);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.052,.051,.049),baseEye);
       vec3 grate=mix(vec3(.142,.101,.073),vec3(.048,.054,.067),grit)+vec3(.18)*bolt;
       diffuseColor.rgb=mix(diffuseColor.rgb,grate,rim)*(1.-.94*inset*slots);
       // Water runs into the expansion seal and into low ground by the curb.
@@ -200,16 +243,23 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
       float curbAO = 1.-.84*smoothstep(9.48,10.54,x);
       diffuseColor.rgb *= curbAO;
     `).replace('#include <roughnessmap_fragment>',`
-      float roughnessFactor = clamp(.585+1.2*(grit-.925)-.121*damp-.291*water+paint*.19,.169,.87);
+      float roughnessFactor=clamp(.605+1.58*(grit-.925)-.121*damp-.291*water+paint*.19
+        +.091*asphaltPatch-.117*tarCoat+(1.-water)*(.053*dampStrip-.038*pathPressure),.177,.89);
+      roughnessFactor=mix(roughnessFactor,.331,steelEdge);
       roughnessFactor=mix(roughnessFactor,.316+.54*inset*slots,rim);
     `).replace('#include <metalnessmap_fragment>',`
       #include <metalnessmap_fragment>
-      metalnessFactor+=.66*rim*(1.-slots*inset);
+      metalnessFactor+=max(.66*rim*(1.-slots*inset),.67*steelEdge);
     `).replace('#include <normal_fragment_maps>',`
       vec3 roadPlanar=normal;
       #include <normal_fragment_maps>
       vec3 disturbance=mat3(viewMatrix)*vec3(splash.x,0.,splash.y);
-      normal=normalize(mix(normal,roadPlanar,water*.89)+disturbance*.068);
+      normal=normalize(mix(normal,roadPlanar,max(water*.89,.61*steelEdge))+disturbance*.068);
+      // The GGX distribution uses roughness squared. Integrate the normal
+      // field within one fragment before evaluating reflected sun and bulbs.
+      vec3 gradH=dFdx(normal),gradV=dFdy(normal);
+      float variance=dot(gradH,gradH)+dot(gradV,gradV);
+      roughnessFactor=sqrt(sqrt(pow4(roughnessFactor)+min(.016,.16*variance)));
     `).replace('#include <opaque_fragment>',`
       vec2 q = projMirror.xy/projMirror.w;
       float grazing = 1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
@@ -222,7 +272,10 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
       vec2 lookup=q+wobble;
       vec2 dx=dFdx(lookup)/texel,dy=dFdy(lookup)/texel;
       float footprintMip=.5*log2(max(1.,.32*max(dot(dx,dx),dot(dy,dy))));
-      float blur=clamp(max(roughnessFactor*5.45+.22,footprintMip),1.,3.9);
+      // A rough puddle scatters a given angular width even when the render
+      // target doubles in height. Retain a 1.34-level floor for small mirrors.
+      float angular=clamp(log2(focalScale/(texel.y*346.)),0.,2.17);
+      float blur=clamp(max(roughnessFactor*5.57+.32+angular,footprintMip),1.34+angular,3.9+angular);
       vec2 elongate=vec2(0.,texel.y*exp2(blur)*.86);
       vec3 reflected=.48*textureLod(mirrorTex,lookup,blur).rgb+
         .26*(textureLod(mirrorTex,lookup-elongate,blur).rgb+textureLod(mirrorTex,lookup+elongate,blur).rgb);
@@ -230,6 +283,9 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
       float fresnel = .049+.87*pow(grazing,3.64);
       float gloss = clamp((.16+.255*damp+water*.51)*(1.-paint*.37),.1,.98)*(1.-.935*slots*inset);
       outgoingLight = mix(outgoingLight,reflected*curbAO,fresnel*gloss);
+      // Recessed studs return more incident light at night. No additional
+      // subpixel geometry or unfiltered self-illuminated fragment.
+      outgoingLight+=vec3(.73,.705,.546)*eye*(.24+.63*climate.x);
       // The sprung body casts a diffuse footprint and four tight contacts.
       outgoingLight=footprint(outgoingLight,pose,brake);
       if(partnerState.x>.5)outgoingLight=footprint(outgoingLight,partnerPose,partnerState.y);

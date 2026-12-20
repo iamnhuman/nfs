@@ -1,6 +1,7 @@
 // Numerical coverage sweep on the local CGL backend. Only the source under
 // test emits white, all other pixels are black. No images or clips are saved.
 import * as T from 'three'
+import assert from 'node:assert/strict'
 import {createCanvas} from '@napi-rs/canvas'
 import {filmContext} from './gl.mjs'
 import {buildHighway} from '../../src/highway.js'
@@ -9,6 +10,7 @@ import {pulse} from './stability.mjs'
 
 const arg=(k,f)=>process.argv.find(s=>s.startsWith('--'+k+'='))?.split('=')[1]??f
 const mirror=process.argv.includes('--mirror'),occlusion=process.argv.includes('--occlusion')
+const raw=process.argv.includes('--raw')
 const w=+arg('w',mirror?846:1280),h=+arg('h',mirror?476:720)
 const speed=+arg('speed',40),fps=+arg('fps',60)
 const gl=filmContext(w,h)
@@ -22,7 +24,7 @@ renderer.outputColorSpace=T.LinearSRGBColorSpace
 const scene=new T.Scene(),track=new Circuit(),camera=new T.PerspectiveCamera(55,w/h,.42,1220)
 const stock=new T.Scene(),mask=new T.MeshBasicMaterial({color:0,side:T.DoubleSide})
 buildHighway(stock,track,{concrete:new T.Texture(),concreteNormal:new T.Texture()},
-  {bake:process.argv.includes('--raw')})
+  {bake:raw})
 const bulbs=stock.children.filter(m=>m.material.isMeshBasicMaterial)
 if(occlusion)for(const m of [...stock.children])if(!bulbs.includes(m)){
   m.material=mask;scene.add(m)
@@ -63,7 +65,7 @@ for(const [label,dx,dy,x0,z0] of pick){
   o.material.color.setScalar(1)
   scene.add(o)
   const box=corners.map(p=>p.clone().applyMatrix4(basis))
-  const values=[],samples=[]
+  const values=[]
   for(let t=0;t<=150;t+=speed/fps){
     const depth=178-t
     const x=.39*Math.sin(t*.041)
@@ -82,7 +84,6 @@ for(const [label,dx,dy,x0,z0] of pick){
     let flux=0
     for(let y=Math.floor(b)-3;y<Math.ceil(u)+3;y++)
       for(let x=Math.floor(l)-3;x<Math.ceil(r)+3;x++)flux+=pixels[(x+w*y)*4]
-    samples.push(flux/255)
     // Projected solid angle scales with inverse distance squared. Remove
     // this smooth trend before comparing consecutive brightness samples.
     values.push(flux/255*(depth/100)**2)
@@ -95,6 +96,11 @@ for(const [label,dx,dy,x0,z0] of pick){
   const p95=spikes[Math.floor(.95*spikes.length)]
   console.log(label.padEnd(18),'zero',dark+'/'+values.length,'isolated',isolated,
     'mean',mean.toFixed(3),'p95 pulse',p95.toFixed(3),'peak',spikes.at(-1).toFixed(3))
+  if(!raw&&speed===40&&fps===60&&w===(mirror?846:1280)&&h===(mirror?476:720)){
+    assert.ok(values.length>210&&Number.isFinite(mean)&&mean>0,'Incomplete light sweep: '+label)
+    assert.equal(dark,0,'Missing light: '+label)
+    assert.ok(p95<(occlusion?.18:.085),'Unexpected pulse: '+label)
+  }
   scene.remove(o);stock.add(o)
   o.setMatrixAt(0,old);o.count=count
 }

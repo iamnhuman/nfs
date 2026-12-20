@@ -1,6 +1,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 
 export const HALF_WIDTH = 10.4
+export const gantries=Object.freeze([111,459,562,787,1015,1308,1526,1760])
 export const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
 export const clamp = (x, min, max) => Math.max(min, Math.min(max, x))
 

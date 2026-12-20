@@ -98,3 +98,58 @@ export function stability(w,h,span,initial){
     if(index%span===span-1)report(shot)
   }
 }
+
+// Fixed-world points on the straight ahead of the car. Limit the sample
+// to visible side strips, away from the silhouette of the chase car and
+// the road edges. A three-frame extremum is a proxy for sparkle; a real
+// reflected highlight passing over a wet patch can also produce one.
+export function roadMotion(director,w,h){
+  let camera
+  const previous=director.frame
+  director.frame=function(state){
+    camera=state.camera
+    return previous.call(this,state)
+  }
+  const samples=[]
+  for(let s=50;s<=339;s+=.26)for(const side of [-1,1]){
+    for(const x of [3.5,4.13,4.96,5.69,6.38,7.14,7.93,8.44])
+      samples.push(new Vector3(side*x,.01,186-s))
+  }
+  const vp=new Matrix4(),point=new Vector3()
+  let prev=new Float32Array(samples.length).fill(-1),mid=prev.slice(),next=prev.slice()
+  const luma=(p,i)=>p[i]*.2126+p[i+1]*.7152+p[i+2]*.0722
+  const hist=new Uint32Array(256)
+  let count=0,sum=0,flashes=0,frames=0,worst=0
+  function measure(bytes){
+    vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    let visible=0,c=0
+    for(let j=0;j<samples.length;j++){
+      next[j]=-1
+      const p=samples[j]
+      if(p.z>camera.position.z-10||p.z<camera.position.z-40)continue
+      point.copy(p).applyMatrix4(vp)
+      if(Math.abs(point.x)>.94||Math.abs(point.x)<.187||point.y<-.93||point.y>-.02)continue
+      const x=(point.x*.5+.5)*w-.5,y=(point.y*.5+.5)*h-.5
+      const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy
+      const a=(ix+w*iy)*4,b=a+w*4
+      next[j]=(1-fy)*((1-fx)*luma(bytes,a)+fx*luma(bytes,a+4))+
+        fy*((1-fx)*luma(bytes,b)+fx*luma(bytes,b+4))
+      if(prev[j]<0||mid[j]<0)continue
+      const n=pulse(prev[j],mid[j],next[j])
+      hist[Math.round(n)]++
+      count++;sum+=n;visible++
+      if(n>20){flashes++;c++}
+    }
+    if(visible>40){frames++;worst=Math.max(worst,c/visible)}
+    const scratch=prev;prev=mid;mid=next;next=scratch
+  }
+  function report(){
+    let hits=0
+    const p95=hist.findIndex(n=>(hits+=n)>=.95*count)
+    if(!frames)throw Error('No road points. Use --positions=4.4,7.3')
+    console.log('Road • '+count+' triples • mean pulse '+(sum/count).toFixed(3)+
+      ' • p95 '+p95+' • >20 '+(100*flashes/count).toFixed(3)+'% • peak '+(100*worst).toFixed(3)+'%')
+    return {count,p95,flashes,worst}
+  }
+  return {measure,report}
+}

@@ -137,9 +137,22 @@ const shutter=`
 
 // The display transfer runs exactly once, after all optical integration.
 const output=`
-  gl_FragColor=vec4(c,1.);
+  // Preserve separation in dark metal and rubber. A fixed contrast
+  // subtraction after ACES used to clip the whole first stop to black.
+  // This toe has finite gain at the origin and maps true black to zero.
+  vec3 sceneRGB=max(c,vec3(0.));
+  float sensorY=dot(sceneRGB,vec3(.2126,.7152,.0722));
+  float toe=1./(1.+24.*sensorY);
+  sceneRGB+=.125*toe*(sqrt(sceneRGB+.0009)-.03);
+  // Roll bright, saturated light into the display transform without
+  // hard clipping an individual colour channel at the shoulder.
+  float top=max(sceneRGB.r,max(sceneRGB.g,sceneRGB.b));
+  float brightPart=max(0.,top-2.12);
+  sceneRGB*=(2.12+brightPart/(1.+brightPart*.165))/max(2.12,top);
+  gl_FragColor=vec4(sceneRGB,1.);
   #include <tonemapping_fragment>
-  gl_FragColor.rgb=(gl_FragColor.rgb-.19)*1.027+.19;
+  vec3 exposed=gl_FragColor.rgb;
+  gl_FragColor.rgb=exposed+.024*(exposed-.19)*smoothstep(vec3(.032),vec3(.19),exposed);
   #include <colorspace_fragment>
   // Screen-locked 1.25-LSB dither breaks bands in the fog without turning
   // an otherwise still reflection into a moving noise field.
@@ -251,7 +264,7 @@ export function film(renderer,small,type,weather,key,volume,mist) {
       c*=eye.r*4.;
       c*=vec3(1.012,1.016,1.046);
       c+=vec3(.0007,.0013,.0026)*(1.-smoothstep(.03,.55,c.b));
-      c*=1.-.65*r;
+      c*=1.-.54*r;
       if(portion>0.){
         if(portion<1.)c=mix(texture2D(previousPhoto,st).rgb,c,portion);
         gl_FragColor=vec4(c,1.);
