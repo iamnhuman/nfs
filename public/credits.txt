@@ -14,6 +14,7 @@ https://github.com/prexjhonverdeflor/3d-toyota/blob/main/public/models/toyota/sc
 Добавлены анимация колёс, подвески и выхлопа, подвижный руль, цифровые
 приборы, зеркало и дворники. Для вспомогательных камер и второго автомобиля
 подготовлен упрощённый индексный буфер trueno-lod.bin на основе той же модели.
+Для вершин модели рассчитана видимость окружения в trueno-light.bin.
 Исходная атрибуция в assets/trueno-license.txt.
 
 This work is based on "Toyota AE86 Sprinter Trueno Zenki" (https://sketchfab.com/3d-models/toyota-ae86-sprinter-trueno-zenki-a5737bf3cc9b4179a6e5ebe173ff70d9) by Martin Trafas (https://sketchfab.com/Bexxie) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).

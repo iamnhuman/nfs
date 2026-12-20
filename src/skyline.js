@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {cityBatch,cityMaterial,tint,red,amber,ice,steel,charcoal,concrete,white,facade,sign} from './facades.js'
 import {seeded} from './structure.js'
+import {facadeLight} from './city-light.js'
+import {navigationLights} from './emitters.js'
 
 function station({ block }, rand) {
   // Platform and canopy cover the western end of the elevated tracks.
@@ -84,7 +86,7 @@ function broadcastTower(b, beacon) {
     const width = 3.3-.32*i
     block(0, 142+i*4, 0, width, 4, width, i % 2 ? whiteHot : rust)
   }
-  block(0, 178, 0, 1.2, 1.5, 1.2, red)
+  block(0, 178, 0, .72, 1.55, .72, rust)
   beacon(0, 180, 0, red)
   beacon(0, 142, 1.8, whiteHot)
 }
@@ -121,8 +123,7 @@ function rooftop(b,x,z,w,d,y,rand,beacon,tower){
     const base=y+core+.32,h=(tower?7:2)+rand()*12
     block(u,base,z,.65,h*.39,.65,steel)
     block(u,base+h*.39,z,.32,h*.61,.32,ballast)
-    block(u,base+h,z,.53,.58,.53,red)
-    beacon(u,base+h+.36,z,red)
+    beacon(u,base+h+.29,z,red)
     if(tower)for(const s of [-1,1]){
       block(u+1.05*s,base+h*.27,z,1.69,.23,.27,charcoal)
       block(u+1.816*s,base+h*.218,z,.36,2.35,.59,plaster)
@@ -161,20 +162,21 @@ function highrise(b,x,z,w,d,height,rand,beacon,row){
     y+=h
   }
   // Distinctive illuminated crown separated from the habitable floors.
-  block(x,y,z,w+.78,.59,d+.78,charcoal,null,steel,bevel)
-  y+=.59
   if(variant===0||variant===4){
+    block(x,y,z,w+.78,.59,d+.78,charcoal,null,steel,bevel)
+    y+=.59
     const n=Math.max(5,Math.floor(w/1.44))
     const h=variant===0?5.8:2.6
     block(x,y,z,w*.93,h,d*.93,cap,null,steel,bevel)
     for(let i=0;i<n;i++)block(x+((i+.5)/n-.5)*(w*.89-bevel),y,z+d*.465+.21,.57,h+.77,.66,steel)
     y+=h
+    block(x,y,z,w+.56,.64,d+.56,charcoal,null,steel,bevel)
+    y+=.64
   }else{
-    block(x,y,z,w+.42,.53,d+.42,cap,null,steel,bevel)
-    y+=.53
+    block(x,y,z,w+.78,1.76,d+.78,cap,{kind:-3,seed:.53/1.76},steel,bevel)
+    y+=1.76
   }
-  block(x,y,z,w+.56,.64,d+.56,charcoal,null,steel,bevel)
-  rooftop(b,x,z,w,d,y+.64,rand,beacon,true)
+  rooftop(b,x,z,w,d,y,rand,beacon,true)
 }
 
 function midrise(b,x,z,w,d,height,rand,beacon,row,shore){
@@ -211,7 +213,7 @@ function midrise(b,x,z,w,d,height,rand,beacon,row,shore){
     if(rand()<.44){
       const hw=1.25+rand()*.955
       for(const s of [-1,1])block(middle+s*(tw*.5-1.48),base+.64,z1+.38,.46,h,.93,steel)
-      block(middle,base+.64,z1+.74,tw-1.51,.14,hw,rand()<.5?amber:ice)
+      block(middle,base+.34,z1+.74,tw-1.51,.74,hw,rand()<.5?amber:ice,{kind:-3,seed:.14/.74},steel)
     }
   }
   if(row<3)rooftop(b,middle,z,tw,d,roof+.6,rand,beacon,false)
@@ -229,7 +231,8 @@ function midrise(b,x,z,w,d,height,rand,beacon,row,shore){
 // Each plot is built in a shoreline coordinate system in which +Z faces
 // the water. Reserve the rail corridor, sun gap and the two demolition plots.
 export function addSkyline(scene,weather,maps={},strikes){
-  const rand=seeded(43901),material=cityMaterial(maps,weather,strikes)
+  const rand=seeded(43901),cityAtlas={value:null}
+  const material=cityMaterial({...maps,cityAtlas},weather,strikes)
   const lights=[],colors=[]
   const districts=new T.Group()
   districts.name='Harbour skyline'
@@ -279,7 +282,7 @@ export function addSkyline(scene,weather,maps={},strikes){
         for(let i=from+9;i<to;i+=32){
           block(i,ground-1.95,.29,.59,2.42,.62,steel)
           block(i,ground,-2.12,.22,5.5,.22,steel)
-          block(i,ground+5.5,-1.86,.7,.2,.96,amber)
+          block(i,ground+5.5,-1.86,.7,.2,.96,steel)
           beacon(i,ground+5.72,-1.3,amber)
         }
         const rows=Math.floor(depth/46)
@@ -319,23 +322,8 @@ export function addSkyline(scene,weather,maps={},strikes){
       districts.add(mesh)
     }
   }
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 64
-  const ctx = canvas.getContext('2d')
-  const glow = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
-  glow.addColorStop(0, '#ffffff')
-  glow.addColorStop(.12, '#ffffffba')
-  glow.addColorStop(.33, '#ffffff20')
-  glow.addColorStop(1, '#ffffff00')
-  ctx.fillStyle = glow
-  ctx.fillRect(0, 0, 64, 64)
-  const dots = new T.BufferGeometry()
-  dots.setAttribute('position', new T.Float32BufferAttribute(lights, 3))
-  dots.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  districts.add(new T.Points(dots, new T.PointsMaterial({
-    map: new T.CanvasTexture(canvas), vertexColors: true, size: 4.6,
-    fog: true,opacity:.54, blending: T.AdditiveBlending, depthWrite: false, transparent: true,
-  })))
+  districts.add(navigationLights(lights,colors))
   districts.userData=stats
+  if(maps.cityLight)cityAtlas.value=facadeLight(districts,maps.cityLight)
   return districts
 }

@@ -24,6 +24,7 @@ import {addGallery} from './gallery.js'
 import {addObservatory} from './observatory.js'
 import {addGreenery} from './greenery.js'
 import {structuralLighting} from './structural-light.js'
+import {installVehicleLight} from './vehicle-light.js'
 import {Conditions,climates} from './conditions.js'
 import {IrradianceField} from './irradiance.js'
 import {HeadlampBounce} from './bounce.js'
@@ -74,12 +75,12 @@ async function assets(renderer) {
     chitin:'chitin-diff.png',bridge:'salt-diff.png',leaves:'quay-leaves-diff.png'
   }
   let done=0
-  function tick(r){get('progress').style.transform='scaleX('+(++done/(Object.keys(names).length+6))+')';return r}
+  function tick(r){get('progress').style.transform='scaleX('+(++done/(Object.keys(names).length+8))+')';return r}
   const binary=name=>new T.FileLoader().setResponseType('arraybuffer').loadAsync('/assets/'+name+'.bin').then(tick)
-  const [car,hdr,irradiance,air,lod,...maps]=await Promise.all([
+  const [car,hdr,irradiance,air,lod,visibility,cityLight,...maps]=await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/trueno.glb').then(tick),
     new HDRLoader().loadAsync('/assets/belfast.hdr').then(tick),
-    binary('irradiance'),binary('air'),binary('trueno-lod'),
+    binary('irradiance'),binary('air'),binary('trueno-lod'),binary('trueno-light'),binary('city-light'),
     ...Object.entries(names).map(async ([key,file])=>{
       const map=await textures.loadAsync(file.includes('.')?file:file+'.jpg')
       if(file.includes('diff'))map.colorSpace=T.SRGBColorSpace
@@ -88,7 +89,8 @@ async function assets(renderer) {
       return tick([key,map])
     })
   ])
-  return {model:car.scene,hdr,irradiance,volume:lightVolume(air),lod,maps:Object.fromEntries(maps)}
+  installVehicleLight(car.scene,visibility)
+  return {model:car.scene,hdr,irradiance,volume:lightVolume(air),lod,cityLight,maps:Object.fromEntries(maps)}
 }
 
 export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),director=null){
@@ -104,7 +106,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   renderer.shadowMap.type=T.PCFSoftShadowMap
   const type=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')
     ? T.HalfFloatType:T.UnsignedByteType
-  const {model,hdr,irradiance,volume,lod,maps}=await assets(renderer)
+  const {model,hdr,irradiance,volume,lod,cityLight,maps}=await assets(renderer)
   get('stage').textContent='Подготовка освещения'
   await nextFrame()
   const track=new Circuit()
@@ -134,7 +136,8 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const probe=reflectionProbe(renderer,scene,road.road,small,type,field,weather)
   buildHighway(scene,track,maps)
   const strikes=targets(),encounter=new HarbourClock(prefs.leviathan)
-  const skyline=addSkyline(scene,weather,{...maps,hdr},strikes)
+  const skyline=addSkyline(scene,weather,{...maps,hdr,cityLight,
+    energy:field.uniforms.energy,useBake:field.uniforms.useBake},strikes)
   addDocks(scene,track,maps.shutter)
   addDepot(scene,maps)
   addWaterside(scene,track,maps,weather)
@@ -539,6 +542,8 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     refresh=renderOnce=false
     const still=chase.reduced||photo.active||frozen
     poses.cockpit=chase.inside
+    poses.still=still
+    poses.otherCar=tandem.active?tandem.car:null
     poses.partner=tandem.active?partner.cabinPose:null
     refining=lens.render(scene,camera,elapsed,still?0:clamp((car.speed-25)/46,0,1),still||replay.active?0:chase.nitro,car,dt,
       poses,photo.active?photo:null,director)

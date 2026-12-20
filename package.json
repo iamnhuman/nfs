@@ -13,6 +13,8 @@
     "check": "node tools/check-scene.mjs",
     "check:glsl": "node tools/check-scene.mjs --glsl",
     "bake:air": "node tools/bake.mjs --air",
+    "bake:car": "node tools/vehicle-light.mjs",
+    "bake:city": "node tools/bake.mjs --city",
     "lod": "node tools/vehicle-lod.mjs",
     "standalone": "node tools/standalone.mjs",
     "check:offline": "node tools/check-offline.mjs"

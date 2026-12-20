@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {LIGHT} from './bake-layout.js'
 import {sampleSteel} from './structural-light.js'
+import {coneVertex,coneTransform,coneFragment,contactLight} from './vehicle-light.js'
 import {reflectedHeadlamps,maxBounces} from './bounce.js'
 
 const {width,rows,probeCols:nx,probeRows:nz,probeHeights:heights}=LIGHT
@@ -191,20 +192,26 @@ export class IrradianceField {
       const m=o.material
       const type=kind||m.userData.lightChart
       if(!type||this.applied.has(m))return
+      const selfLight=type==='vehicle'&&o.geometry.hasAttribute('visibilityCone')
       this.applied.add(m)
       const base=m.onBeforeCompile,key=m.customProgramCacheKey()
-      m.customProgramCacheKey=()=>key+'|diffuse-'+type+'|'+(m.userData.wear||'')
+      m.customProgramCacheKey=()=>key+'|diffuse-'+type+'|'+(m.userData.wear||'')+(selfLight?'|cone':'')
       m.onBeforeCompile=(shader,renderer)=>{
         base.call(m,shader,renderer)
-        this.shade(shader,type,m)
+        this.shade(shader,type,m,selfLight)
       }
       m.needsUpdate=true
     })
   }
-  shade(shader,type,mat){
+  shade(shader,type,mat,selfLight=false){
     Object.assign(shader.uniforms,this.uniforms)
     let vert=shader.vertexShader,frag=shader.fragmentShader
     let head='uniform float useBake;\n'+reflectedHeadlamps
+    if(selfLight){
+      vert=coneVertex+vert.replace('#include <begin_vertex>','#include <begin_vertex>\n'+coneTransform)
+      head+=coneFragment
+      frag=frag.replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+contactLight)
+    }
     if(type==='steel'){
       head+='varying vec2 vSteelLight;\n'
       vert='attribute vec4 steelChart; varying vec2 vSteelLight;\n'+vert.replace('#include <begin_vertex>',
@@ -231,6 +238,9 @@ export class IrradianceField {
       vec2 dBody=carWorldPosition.xz-bodyFrame.xy;
       vec2 patchUV=clamp(.5+vec2(dot(dBody,bodyFrame.zw),dot(dBody,vec2(bodyFrame.w,-bodyFrame.z)))/vec2(1.44,3.12),0.,1.);
       vec3 fieldN=inverseTransformDirection(normal,viewMatrix);
+      #ifdef HAS_VISIBILITY_CONE
+        fieldN=openNormal(fieldN);
+      #endif
       vec3 rearIrr=mix(irradianceSH(fieldN,0),irradianceSH(fieldN,9),patchUV.x);
       vec3 frontIrr=mix(irradianceSH(fieldN,18),irradianceSH(fieldN,27),patchUV.x);
       vec3 fieldIrr=max(vec3(.001),mix(rearIrr,frontIrr,patchUV.y));
@@ -260,6 +270,11 @@ export class IrradianceField {
         getDirectionalLightInfo( directionalLight, directLight );
         directLight.color *= mix(1.,luminaire.a,smoothstep(22.,43.,length(vViewPosition))*useBake);
       `)
+    }
+    if(selfLight){
+      const sun='getDirectionalLightInfo( directionalLight, directLight );'
+      lights=lights.replace(sun,sun+
+        '\ndirectLight.color*=openSun(inverseTransformDirection(directLight.direction,viewMatrix));')
     }
     frag=frag.replace('#include <lights_fragment_begin>',sample+lights)
       .replace('#include <lights_fragment_maps>',`

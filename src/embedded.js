@@ -14,7 +14,7 @@ export function mountAssets(root=document,manager=DefaultLoadingManager){
     manager.setURLModifier(url=>{
       if(!url.startsWith('/assets/'))return url
       const resource=new URL(url.slice(1),path)
-      if(version&&/^\/assets\/(irradiance|air)\.bin$/.test(url))resource.searchParams.set('v',version)
+      if(version&&/^\/assets\/(irradiance|air|trueno-light|city-light)\.bin$/.test(url))resource.searchParams.set('v',version)
       return resource.href
     })
     return ()=>manager.setURLModifier(undefined)

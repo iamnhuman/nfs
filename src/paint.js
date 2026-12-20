@@ -97,9 +97,29 @@ const ripple=`
     +w.y*vec3(perturb.x,0.,perturb.y)+w.z*vec3(perturb,0.);
   float beadMask=bead.a*filmWater.x;
   float flake=bead.b-.5;
+  // The two sides of a door hem are only a few millimetres apart. The
+  // rolled-in faces are hidden from most of the sky. Retain the broad outer
+  // panel normal at their shared edge, while shading the return as a recess.
+  vec3 panelN=cross(dFdx(pos),dFdy(pos));
+  panelN*=inversesqrt(max(1.e-23,dot(panelN,panelN)));
+  float hem=smoothstep(.68,.83,abs(panelN.z))*smoothstep(.718,.773,abs(pos.x))
+    *(1.-smoothstep(.835,.89,pos.y))*(1.-smoothstep(.76,.97,abs(pos.z)));
+  // Fine road film is thrown back and upwards from the two contact patches.
+  // Sample the fine flake channel in car coordinates to prevent
+  // this material detail from swimming during camera motion.
+  float back=step(.01,pos.z);
+  float aft=pos.z-mix(-1.225,1.164,back);
+  float sprayLevel=pos.y-.23-aft*.145;
+  vec2 splash=vec2(pos.z+pos.x*.63,sprayLevel);
+  float mist=texture2D(droplets,splash*vec2(.084,.147)).b;
+  float fleck=texture2D(droplets,splash*vec2(.41,1.11)).b;
+  float plume=smoothstep(.14,.39,aft)*(1.-smoothstep(.37,1.41,aft));
+  float apron=smoothstep(.53,.77,abs(pos.x))*(1.-smoothstep(.19,.57,sprayLevel));
+  float grime=apron*(.07+.28*plume)*clamp(.61*mist+.66*fleck+.25*flake,.0,1.);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.083,.062,.045),grime);
   vec3 warp=mat3(viewMatrix)*transpose(mat3(bodyToLocal))*micro;
   clearcoatNormal=normalize(clearcoatNormal+warp*beadMask*.81);
-  roughnessFactor=clamp(roughnessFactor+.044*flake-.057*beadMask,.06,.66);
+  roughnessFactor=clamp(roughnessFactor+.044*flake-.057*beadMask+grime+.25*hem,.06,.66);
   diffuseColor.rgb*=1.+.126*flake;
 `
 const reflections=`
@@ -108,7 +128,11 @@ const reflections=`
   float cosine=clamp(dot(normalize(vViewPosition),clearcoatNormal),0.,1.);
   float layer=polish*(.082+.64*pow(1.-cosine,4.1));
   vec3 shine=localReflection(lacquerPoint,R,.96+material.roughness*1.8);
-  outgoingLight=mix(outgoingLight,shine,min(.92,layer+beadMask*.24));
+  #ifdef HAS_VISIBILITY_CONE
+    shine*=mix(1.,openReflection(R),.58);
+  #endif
+  outgoingLight=mix(outgoingLight,shine,min(.92,layer+beadMask*.24)*(1.-.82*hem)*(1.-grime));
+  outgoingLight*=1.-.918*hem;
   // The directional sun is mathematically a point. Compress only extreme
   // clear-coat peaks before mip generation. A subpixel glint must not light
   // up the entire rear window via the low frequency bloom levels.
@@ -188,6 +212,7 @@ export function finish(probe,weather){
           vec3 coatX=dFdx(clearcoatNormal),coatY=dFdy(clearcoatNormal);
           float variance=dot(coatX,coatX)+dot(coatY,coatY);
           material.clearcoatRoughness=sqrt(sqrt(min(1.,pow4(material.clearcoatRoughness)+min(.009,.073*variance))));
+          material.clearcoat*=1.-clamp(.96*hem+grime,0.,1.);
         `)
         .replace('#include <opaque_fragment>',reflections+'\n#include <opaque_fragment>')
     }
@@ -198,20 +223,34 @@ export function finish(probe,weather){
     // catches coloured light from the appropriate side of the current street.
     material.metalness=rubber?0:.76
     material.roughness=rubber?.82:.91
-    if(rubber)material.color.setScalar(.72)
+    if(rubber){
+      material.color.setScalar(.72)
+      // Metalness is identically zero for the tyre. Do not allocate another
+      // UV varying for a texture that would just multiply that zero.
+      material.metalnessMap=null
+    }
     material.customProgramCacheKey=()=>rubber?'wheel-rubber':'wheel-gunmetal'
     material.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,uniforms)
-      shader.vertexShader='varying vec3 lacquerPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\nlacquerPoint=(modelMatrix*vec4(transformed,1.)).xyz;')
-      shader.fragmentShader=surface+shader.fragmentShader
+      // The wheel shader already has the view position. Reconstruct world
+      // space here to stay within the WebGL2 varying budget in tandem.
+      shader.fragmentShader=surface.replace('varying vec3 lacquerPoint;','')+shader.fragmentShader
         .replace('#include <map_fragment>','#include <map_fragment>\n'+
           (rubber?'diffuseColor.rgb+=vec3(.007);':'diffuseColor.rgb=diffuseColor.rgb*.82+vec3(.077,.071,.068);'))
         .replace('#include <opaque_fragment>',`
+          vec3 lacquerPoint=cameraPosition-transpose(mat3(viewMatrix))*vViewPosition;
           vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
           float facing=1.-max(0.,dot(normalize(vViewPosition),normal));
           vec3 environment=localReflection(lacquerPoint,ray,${rubber?'4.14':'2.95'});
           float contact=smoothstep(.004,.24,lacquerPoint.y);
+          #ifdef HAS_VISIBILITY_CONE
+            environment*=openReflection(ray);
+          #endif
+          // The arch stays on the sprung body while the wheel spins.
+          vec3 hubLocal=(bodyToLocal*vec4(lacquerPoint,1.)).xyz;
+          float liner=smoothstep(.38,.60,hubLocal.y)*(1.-smoothstep(.69,.857,abs(hubLocal.x)));
+          environment*=1.-.83*liner;
+          outgoingLight*=1.-.64*liner;
           outgoingLight+=environment*contact*${rubber?
             '(.013+.051*filmWater.x+.085*facing*facing)':
             '(vec3(.174,.163,.153)+.16*facing*facing)'};

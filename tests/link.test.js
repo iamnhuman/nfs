@@ -47,12 +47,13 @@ test('HTML for Pages has the same controls, resolves within /nfs and links the s
   const manager=new LoadingManager()
   const publicRoot=page.match(/data-public-root="([^"]+)"/)[1]
   const lightVersion=page.match(/data-light-version="([^"]+)"/)[1]
-  const bundle=Buffer.concat(['irradiance.bin','air.bin'].map(n=>readFileSync('public/assets/'+n)))
+  const lights=['irradiance','air','trueno-light','city-light']
+  const bundle=Buffer.concat(lights.map(n=>readFileSync('public/assets/'+n+'.bin')))
   assert.equal(lightVersion,createHash('sha256').update(bundle).digest('hex').slice(0,12))
   for(const baseURI of [site,site+'?demo=lap',site+'index.html']){
     const done=mountAssets({baseURI,documentElement:{dataset:{publicRoot,lightVersion}},querySelectorAll:()=>[]},manager)
     assert.equal(manager.resolveURL('/assets/trueno.glb'),site+'public/assets/trueno.glb')
-    for(const n of ['irradiance','air'])assert.equal(manager.resolveURL('/assets/'+n+'.bin'),site+'public/assets/'+n+'.bin?v='+lightVersion)
+    for(const n of lights)assert.equal(manager.resolveURL('/assets/'+n+'.bin'),site+'public/assets/'+n+'.bin?v='+lightVersion)
     assert.equal(manager.resolveURL('blob:car'),'blob:car')
     done()
     assert.equal(manager.resolveURL('/assets/trueno.glb'),'/assets/trueno.glb')

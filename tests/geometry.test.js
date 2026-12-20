@@ -6,6 +6,8 @@ import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {installDetail} from '../src/lod.js'
+import {installVehicleLight} from '../src/vehicle-light.js'
+import {axle} from '../src/rolling.js'
 import {tuneCar} from '../src/trueno.js'
 import {Chase} from '../src/camera.js'
 import {CarDynamics} from '../src/dynamics.js'
@@ -23,6 +25,69 @@ globalThis.matchMedia=()=>({matches:false})
 const load=name=>Uint8Array.from(readFileSync(new URL('../public/assets/'+name,import.meta.url))).buffer
 const model=async()=> (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(load('trueno.glb'),'')).scene
 const track=new Circuit()
+
+test('local visibility fits the Toyota, rotates with the rims and is shared across detail levels',async t=>{
+  const car=await model(),data=load('trueno-light.bin')
+  assert.throws(()=>installVehicleLight(car,data.slice(0,-4)),/Toyota/)
+  assert.throws(()=>installVehicleLight(car,load('trueno-lod.bin')),/Toyota/)
+  const paint=car.getObjectByName('CarBody_Primary_0')
+  assert.ok(!paint.geometry.hasAttribute('visibilityCone'),'partial map installed')
+  installVehicleLight(car,data)
+  let vertices=0,parts=0
+  const means={},axis=new T.Vector3()
+  car.traverse(o=>{
+    if(!o.isMesh)return
+    const cone=o.geometry.attributes.visibilityCone
+    if(o.material.transparent){assert.ok(!cone);return}
+    assert.ok(cone.normalized&&cone.itemSize===4)
+    assert.equal(cone.count,o.geometry.attributes.position.count)
+    let access=0
+    for(let i=0;i<cone.count;i++){
+      axis.fromBufferAttribute(cone,i).multiplyScalar(2).subScalar(1)
+      assert.ok(Math.abs(1-axis.length())<.007)
+      access+=cone.getW(i)
+    }
+    vertices+=cone.count
+    means[o.name]=access/cone.count
+    parts++
+  })
+  t.diagnostic(vertices+' accessible vertices across '+parts+' opaque sections')
+  assert.ok(parts>=30&&vertices>220000)
+  assert.ok(means.CarBody_Primary_0>means.Interior_Interior_0+.2)
+  for(const id of ['FL','FR','RL','RR']){
+    const a=means[id+'_Wheel_TireMaterial_0'],b=means[id+'_Wheel_RimMaterial_0']
+    assert.ok(a>.8&&b>.2&&a>b+.25,'occlusion of spokes relative to tyre')
+  }
+  const partner=car.clone(true)
+  const simple=installDetail(car,load('trueno-lod.bin'),new T.Camera())
+  simple(true)
+  assert.equal(paint.geometry.attributes.visibilityCone,
+    partner.getObjectByName(paint.name).geometry.attributes.visibilityCone)
+  const scene=new T.Scene()
+  const toy=tuneCar(scene,car,new T.Texture())
+  const state=new CarDynamics()
+  state.speed=31.1;state.steerAngle=.31;state.wheelSpin=0
+  toy.update(state,{brake:0,handbrake:1},.016)
+  const axisFor=id=>{
+    const wheel=scene.getObjectByName(id+'_Wheel')
+    const position=wheel.getWorldPosition(new T.Vector3())
+    assert.ok(Math.abs(position.x-(id.endsWith('L')?-1:1)*axle.halfTrack)<.0001)
+    assert.ok(Math.abs(position.y-axle.height)<.0001)
+    assert.ok(Math.abs(position.z-(id.startsWith('F')?axle.front:axle.rear))<.0001)
+    const rim=wheel.getObjectByName(id+'_Wheel_RimMaterial_0')
+    const attribute=rim.geometry.attributes.visibilityCone
+    return new T.Vector3().fromBufferAttribute(attribute,17).multiplyScalar(2).subScalar(1)
+      .applyNormalMatrix(new T.Matrix3().getNormalMatrix(rim.matrixWorld))
+  }
+  scene.updateMatrixWorld(true)
+  const first=['FL','FR','RL','RR'].map(axisFor)
+  toy.update(state,{brake:0,handbrake:1},.016)
+  scene.updateMatrixWorld(true)
+  assert.ok(axisFor('FL').distanceTo(first[0])>.05)
+  assert.ok(axisFor('FR').distanceTo(first[1])>.05)
+  assert.ok(axisFor('RL').distanceTo(first[2])<1e-6)
+  assert.ok(axisFor('RR').distanceTo(first[3])<1e-6)
+})
 
 test('secondary passes share vertex buffers, change index lists and restore full detail',async t=>{
   const car=await model()

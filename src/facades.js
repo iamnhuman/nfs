@@ -52,12 +52,16 @@ export function cityMaterial(maps,weather,strikes){
   m.onBeforeCompile=program=>{
     Object.assign(program.uniforms,{offices:{value:maps.office},homes:{value:maps.homes},
       windowSky:{value:maps.hdr},skyAngle:{value:panoramaRotation},
+      cityAtlas:maps.cityAtlas,cityEnergy:maps.energy||{value:new T.Vector2(1,.32)},
+      sunBake:maps.useBake||{value:0},
       flashA:{value:strikes?.[0].flash??new T.Vector4(0,0,0,0)},
       flashB:{value:strikes?.[1].flash??new T.Vector4(0,0,0,0)},
       stone:{value:maps.concrete},lettering:{value:signMap},
       citySky:weather?.uniform??{value:new T.Vector4()},solar:{value:sun}})
     program.vertexShader=`
       attribute vec2 faceStyle;
+      attribute vec2 facadePixel;
+      varying vec2 facadeLux;
       #ifdef USE_INSTANCING
         attribute vec3 damage;
       #endif
@@ -83,11 +87,15 @@ export function cityMaterial(maps,weather,strikes){
         world=p.xyz;
         axis=normalize(mat3(model)*normal);
         address=faceStyle;
+        facadeLux=facadePixel;
         gl_Position=projectionMatrix*viewMatrix*p;
       }
     `
     program.fragmentShader=`
-      uniform sampler2D offices,homes,stone,lettering,windowSky;
+      uniform sampler2D offices,homes,stone,lettering,windowSky,cityAtlas;
+      uniform vec2 cityEnergy;
+      uniform float sunBake;
+      varying vec2 facadeLux;
       uniform float skyAngle;
       uniform vec4 citySky,flashA,flashB;
       uniform vec3 solar;
@@ -133,6 +141,17 @@ export function cityMaterial(maps,weather,strikes){
           vec3 art=texture2D(lettering,uv).rgb;
           c=art*(1.5+2.1*night)*pigment+.003;
         }else if(style>=0.){
+          // A chart follows the metres of this face, never its repeating
+          // window texture. Moving debris keeps the analytic lighting path.
+          float fixedWall=step(.5,facadeLux.y)*sunBake;
+          vec4 cache=textureLod(cityAtlas,(facadeLux+.5)/vec2(textureSize(cityAtlas,0)),0.);
+          vec3 bounceLight=4.*cache.rgb*cache.rgb;
+          float openSky=clamp(.09+6.73*bounceLight.b,0.,1.);
+          float direct=max(0.,dot(n,solar))*sunlight*cache.a;
+          vec3 illuminated=sky*.15+2.58*bounceLight*cityEnergy.x+
+            vec3(2.34,1.22,.503)*direct;
+          light=mix(light,illuminated,fixedWall);
+          occlusion=mix(occlusion,.52+.48*openSky,fixedWall);
           vec2 block=floor(tile);
           vec2 uv=fract(tile);
           float r=dice(block+variant*79.);
@@ -162,7 +181,8 @@ export function cityMaterial(maps,weather,strikes){
           float spec=smoothstep(-.34,.24,refl.y);
           vec3 skyTint=mix(vec3(.075,.114,.167),vec3(.018,.035,.062),night);
           vec3 reflected=skyTint*(.15+.69*spec)*(.13+pow(thin,3.));
-          reflected+=vec3(.28,.133,.049)*pow(max(0.,dot(refl,solar)),36.)*sunlight*(.21+min(1.,photo.b*5.));
+          reflected+=vec3(.28,.133,.049)*pow(max(0.,dot(refl,solar)),36.)*sunlight*
+            mix(1.,cache.a,fixedWall)*(.21+min(1.,photo.b*5.));
           float module=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
           float joint=1.-.28*(1.-smoothstep(.001,.015+.07*roomPixels,module))*resolved;
           float low=mix(.98,mix(.84,1.12,r),resolved);
@@ -183,6 +203,15 @@ export function cityMaterial(maps,weather,strikes){
             mix(vec3(.11,.122,.166),vec3(.009,.017,.029),night);
           reflected+=clearGlass*highSky*(.19+.59*thin*thin);
           c=(photo*light*pigment*low*shade+glass*reflected)*occlusion*joint+indoor;
+        }else if(style< -2.5){
+          // A narrow luminous strip in a single solid parapet. Integrate
+          // its coverage across the pixel and keep its area at distance.
+          float px=max(.0001,fwidth(tile.y));
+          float band=tile.y-.5;
+          float w=.5*variant;
+          float inside=clamp((min(band+.5*px,w)-max(band-.5*px,-w))/px,0.,1.);
+          float amount=mix(inside,variant,smoothstep(.37,1.,px));
+          c=mix(vec3(.017,.022,.033)*light,pigment*(.67+.56*night),amount);
         }else if(style< -1.5){
           c=pigment*(texture2D(stone,tile).rgb+.04)*light;
         }else{
@@ -253,6 +282,7 @@ export function cityBatch(){
     g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
     g.setAttribute('faceStyle',new T.Float32BufferAttribute(style,2))
+    g.setAttribute('facadePixel',new T.Uint16BufferAttribute(new Uint16Array(pos.length/3*2),2))
     g.setIndex(index);g.computeVertexNormals()
     return new T.Mesh(g,material)
   }

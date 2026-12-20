@@ -59,9 +59,11 @@ export const reprojection=/* glsl */`
     vec2 at=vec2(dot(v,box.zw),dot(v,vec2(-box.w,box.z)));
     return abs(at.x)<.876 && abs(at.y)<2.137;
   }
-  vec4 projectLast(vec2 uv,float d,out bool moving){
+  vec4 unprojectPoint(vec2 uv,float d){
     vec4 w=viewToWorld*vec4(uv*2.-1.,2.*d-1.,1.);
-    w/=w.w;
+    return w/w.w;
+  }
+  vec4 projectHistory(vec4 w,out bool moving){
     moving=true;
     if(w.y>.032 && w.y<1.5){
       if(onChassis(w.xyz,motor))return bodyHistory*w;
@@ -69,6 +71,9 @@ export const reprojection=/* glsl */`
     }
     moving=false;
     return previousVP*w;
+  }
+  vec4 projectLast(vec2 uv,float d,out bool moving){
+    return projectHistory(unprojectPoint(uv,d),moving);
   }
 `
 

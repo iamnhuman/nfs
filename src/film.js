@@ -4,6 +4,7 @@ import {atmosphere,upsample,screenVertex} from './air.js'
 import {rainOnGlass} from './cockpit.js'
 import {defocus,jitterPhoto} from './photo.js'
 import {sampleCount} from './quality.js'
+import {rollingShutter,wheelExposure} from './rolling.js'
 import {BodyHistory,aaOptions,filterFor,displayFilter,jitterCamera,reprojection,temporalResolve} from './temporal.js'
 
 function surface(name,uniforms,fragmentShader){
@@ -113,14 +114,21 @@ function glowPyramid(type,frameTex){
 // relative motion to avoid streaking the car into the road on fast corners.
 const shutter=`
   ${reprojection}
+  ${rollingShutter}
   uniform float shutterAngle;
   vec3 integrate(vec3 rgb,vec2 uv,float z){
     bool onBody;
-    vec4 past=projectLast(uv,texture2D(depthTex,uv).r,onBody);
+    vec4 w=unprojectPoint(uv,texture2D(depthTex,uv).r);
+    vec4 past=projectHistory(w,onBody);
     vec2 movement=(.5+.5*past.xy/max(.01,past.w)-uv)*shutterAngle;
     float extent=length(movement);
-    if(extent<.00056||past.w<.05)return rgb;
+    if(past.w<.05)return rgb;
     movement*=min(1.,.042/max(extent,.00001));
+    if(w.y<.635&&w.y>.008&&z<28.){
+      if(spinWheel(w.xyz,motor,rollMain,uv,movement,z,rgb))return rgb;
+      if(dot(companion.zw,companion.zw)>.5&&spinWheel(w.xyz,companion,rollOther,uv,movement,z,rgb))return rgb;
+    }
+    if(extent<.00056)return rgb;
     vec3 total=rgb;
     float weight=1.;
     for(int i=0;i<6;i++){
@@ -178,6 +186,8 @@ export function film(renderer,small,type,weather,key,volume,mist) {
     screen:{value:new T.Vector2()},fine:{value:!small},meter:{value:null},bokeh:{value:new T.Vector2()},
     clipToCabin:{value:new T.Matrix4()},driverEye:{value:new T.Vector3()},windshield:{value:new T.Vector2()},
     shutterAngle:{value:0},viewToWorld:{value:new T.Matrix4()},previousVP:{value:new T.Matrix4()},
+    currentVP:{value:new T.Matrix4()},opticOrigin:{value:new T.Vector3()},
+    rollMain:{value:new T.Vector4()},rollOther:{value:new T.Vector4()},
     bodyHistory:{value:player.project},motor:{value:player.frame},
     partnerHistory:{value:partner.project},companion:{value:partner.frame},spatial:{value:0},...air.uniforms}
   const temporal=temporalResolve(surface,u,target.texture)
@@ -237,7 +247,8 @@ export function film(renderer,small,type,weather,key,volume,mist) {
       c.b+=sampleFrame(st-v*fringe,0.).b-raw.b;
       c=max(c,vec3(0.));
       float z=linearZ(st);
-      if(fine && shutterAngle>.01)c=integrate(c,st,z);
+      vec2 rotation=max(abs(rollMain.zw),abs(rollOther.zw));
+      if(fine && (shutterAngle>.01||(z<28.&&max(rotation.x,rotation.y)>.026)))c=integrate(c,st,z);
       float rush=smoothstep(.085,.38,r)*(speed*(fine?.003:.018)+boost*.036);
       if(rush>.001){
         vec3 trail=vec3(0.);
@@ -273,7 +284,7 @@ export function film(renderer,small,type,weather,key,volume,mist) {
       ${output}
     }
   `)
-  const projection=new T.Matrix4(),vp=new T.Matrix4()
+  const projection=new T.Matrix4(),vp=u.currentVP.value
   let history=false,meterReset=false,sample=0
   const prints=[]
   function finish(renderer,photo){
@@ -347,6 +358,11 @@ export function film(renderer,small,type,weather,key,volume,mist) {
       partner.update(poses.partner,u.previousVP.value)
       const shutter=director?.shutter??Math.min(.62,.0086/Math.max(.0001,dt))*Math.min(1,speed*2.1+boost)
       u.shutterAngle.value=history&&dt>0?shutter:0
+      const exposure=history&&!poses.still&&!photo&&dt>0?
+        (director?.shutter!=null?dt*director.shutter:Math.min(.0086,dt*.62)):0
+      wheelExposure(u.rollMain.value,car,exposure)
+      wheelExposure(u.rollOther.value,poses.otherCar,exposure)
+      u.opticOrigin.value.copy(camera.position)
       vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       u.viewToWorld.value.copy(vp).invert()
       u.windshield.value.set(cabinPose?weather.glassWet:0,weather.wipePhase)

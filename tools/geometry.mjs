@@ -15,6 +15,7 @@ import {addGallery} from '../src/gallery.js'
 import {addObservatory} from '../src/observatory.js'
 import {addGreenery,cutout} from '../src/greenery.js'
 import {structuralLighting} from '../src/structural-light.js'
+import {facadeLayout} from '../src/city-light.js'
 
 const scene=new T.Scene(),track=new Circuit()
 globalThis.document={createElement(type){
@@ -33,7 +34,7 @@ maps.normal=maps.concreteNormal=maps.roughness=new T.Texture()
 makeRoad(scene,track,maps)
 buildHighway(scene,track,maps,{bake:true})
 addDocks(scene,track,maps.shutter)
-addSkyline(scene,null,maps)
+const skyline=addSkyline(scene,null,maps)
 addDepot(scene,maps)
 const district=addWaterside(scene,track,maps)
 addGallery(scene,track,maps)
@@ -123,5 +124,9 @@ const data=[params,curve,charts.flat(2),sources.flat(),sky,triangles,
   [leafUV.length/6,w,h,Math.ceil(255*cutout)],leafUV].map(x=>Buffer.from(new Float32Array(x).buffer))
 data.push(alpha)
 data.push(Buffer.from(new Float32Array([plan.used,...steel]).buffer))
+const faces=[]
+const atlas=facadeLayout(skyline,(x,y,w,h,p,u,v)=>faces.push(x,y,w,h,...p,...u,...v))
+console.log('City light charts',atlas[2],'texels',atlas[3])
+data.push(Buffer.from(new Uint32Array(atlas).buffer),Buffer.from(new Float32Array(faces).buffer))
 writeFileSync('.cache/scene.bin',Buffer.concat(data))
 console.log('Static triangles',triangles.length/16,'foliage',leafUV.length/6,'lights',sources.length,'charts',charts.length)

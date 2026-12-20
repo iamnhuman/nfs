@@ -313,7 +313,12 @@ template<class F>void parallel(int jobs,int threads,F fun){
     });
     for(auto& w:pool)w.join();
 }
+#include "vehicle-light.hpp"
+#include "city-light.hpp"
+
 int main(int argc,char** argv){
+    if(argc==6&&string(argv[1])=="--vehicle")
+        return bakeVehicle(argv[2],argv[3],max(1,atoi(argv[4])),max(1,atoi(argv[5])));
     if(argc!=5)throw runtime_error("usage: bounce scene.bin out.bin samples threads");
     const int spp=max(1,atoi(argv[3])),threads=max(1,atoi(argv[4]));
     ifstream in(argv[1],ios::binary);in.exceptions(ios::badbit|ios::failbit);
@@ -352,6 +357,11 @@ int main(int argc,char** argv){
     }
     world.prepare();
     cout<<"BVH with "<<world.bvh.nodes.size()<<" nodes, "<<lights<<" sources, "<<seconds()<<" s"<<endl;
+    if(const char* path=getenv("CITY_FILE")){
+        const char* samples=getenv("CITY_SAMPLES");
+        bakeCity(in,path,world,samples?max(1,atoi(samples)):384,threads);
+        if(getenv("ONLY_CITY"))return 0;
+    }
     if(const char* path=getenv("AIR_FILE")){
         // A low frequency cache of unweighted incident irradiance in empty
         // space. Integrate the lights before the view-dependent phase function.

@@ -2,6 +2,25 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {BodyHistory,aaOptions,filterFor,jitterCamera,temporalResolve} from '../src/temporal.js'
+import {wheelExposure} from '../src/rolling.js'
+
+test('rotational shutter distinguishes driven, braked and reversing axles and is off for stills',()=>{
+  const rates=new T.Vector4()
+  const car={gear:1,speed:15.55,steerAngle:-.48,wheelSpin:64.5}
+  wheelExposure(rates,car,.008)
+  assert.ok(Math.abs(rates.z-.4)<1e-8&&Math.abs(rates.w-.516)<1e-8)
+  assert.ok(Math.abs(Math.atan2(rates.y,rates.x)-car.steerAngle)<1e-8)
+  car.wheelSpin=0
+  wheelExposure(rates,car,.008)
+  assert.ok(rates.w===0&&rates.z>0)
+  car.gear=-1;car.wheelSpin=-28
+  wheelExposure(rates,car,.008)
+  assert.ok(rates.w<0&&rates.z<0)
+  car.speed=73
+  wheelExposure(rates,car,.09)
+  assert.equal(rates.z,-Math.PI/4)
+  for(const [c,time] of [[null,.008],[car,0]])assert.deepEqual(wheelExposure(rates,c,time).toArray(),[1,0,0,0])
+})
 
 test('automatic AA honours HDR support, quality, explicit choices and the independent photo path',()=>{
   for(const type of [T.UnsignedByteType,T.HalfFloatType])for(const msaa of [0,2]){

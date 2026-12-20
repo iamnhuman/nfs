@@ -83,6 +83,63 @@ export function opticalLens(material){
   return material
 }
 
+// Distant navigation signals need a luminous core as well as a faint halo.
+// Convolve both profiles with a pixel-sized Gaussian and conserve total
+// flux when the camera moves between sample centres. Use subpixel positions
+// even on devices whose point primitives are snapped to whole pixels.
+export function navigationLights(centres,colours){
+  const g=new T.BufferGeometry()
+  const p=[],c=[],corner=[],indices=[]
+  for(let k=0;k<centres.length;k+=3){
+    const base=p.length/3
+    for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+      p.push(centres[k],centres[k+1],centres[k+2])
+      c.push(colours[k],colours[k+1],colours[k+2])
+      corner.push(x,y)
+    }
+    indices.push(base,base+1,base+2,base,base+2,base+3)
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3))
+  g.setAttribute('color',new T.Float32BufferAttribute(c,3))
+  g.setAttribute('uv',new T.Float32BufferAttribute(corner,2))
+  g.setIndex(indices)
+  const lampViewport={value:new T.Vector4()}
+  const m=new T.ShaderMaterial({
+    name:'Aviation and harbour lights',vertexColors:true,transparent:true,
+    blending:T.AdditiveBlending,depthWrite:false,uniforms:{lampViewport},
+    vertexShader:/* glsl */`
+      uniform vec4 lampViewport;
+      varying vec3 power;
+      varying vec2 pointPx;
+      varying vec4 lobes;
+      void main(){
+        vec4 eye=modelViewMatrix*vec4(position,1.);
+        float d=max(.5,-eye.z);
+        float px=.5*lampViewport.w*projectionMatrix[1][1]/d;
+        vec2 raw=px*vec2(.21,.505);
+        vec2 variance=raw*raw+.3481;
+        lobes=vec4(-.5/variance,vec2(.308,.028)*raw*raw/variance);
+        pointPx=uv*(3.75*sqrt(variance.y));
+        power=color*exp(-.00000152*d*d);
+        gl_Position=projectionMatrix*eye;
+        gl_Position.xy+=pointPx*2./lampViewport.zw*gl_Position.w;
+      }`,
+    fragmentShader:/* glsl */`
+      varying vec3 power;
+      varying vec2 pointPx;
+      varying vec4 lobes;
+      void main(){
+        vec2 profile=exp(lobes.xy*dot(pointPx,pointPx));
+        gl_FragColor=vec4(power*dot(profile,lobes.zw),1.);
+      }`
+  })
+  m.onBeforeRender=renderer=>renderer.getCurrentViewport(lampViewport.value)
+  const lights=new T.Mesh(g,m)
+  lights.name='Rooftop signals'
+  lights.renderOrder=-3
+  return lights
+}
+
 // Mixed city batches contain large glowing windows as well as small,
 // independently coloured fluorescent tubes. Preserve the former as solid
 // boxes. Only the small luminaires need subpixel integration. Run once at
