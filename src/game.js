@@ -5,6 +5,7 @@ import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import {CarDynamics,DisplayPose} from './dynamics.js'
 import {Tandem} from './tandem.js'
 import {Pilot,driving} from './pilot.js'
+import {TourCamera} from './tour.js'
 import {DriveAudio} from './audio.js'
 import {TireEffects} from './effects.js'
 import {TireVolume} from './smoke.js'
@@ -122,9 +123,10 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const replay=new Replay()
   const hud=createHUD(track)
   const chase=new Chase(camera,canvas,track)
-  const watchLap=!director&&new URLSearchParams(globalThis.location?.search).get('demo')==='lap'
-  let preferredClimate=prefs.climate||0,pilot=null
-  const weather=new Conditions(watchLap?2:preferredClimate)
+  const demo=director?null:new URLSearchParams(globalThis.location?.search).get('demo')
+  const watchLap=demo==='lap'||demo==='cinema'
+  let preferredClimate=prefs.climate||0,pilot=null,tour=null
+  const weather=new Conditions(demo==='lap'?2:demo==='cinema'?0:preferredClimate)
   const bounce=new HeadlampBounce(track,small)
   const field=new IrradianceField(irradiance,track.length,maps,bounce.lights)
   const illuminate=lightWorld(scene,hdr,maps.normal,small,weather)
@@ -169,13 +171,21 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const photo=new PhotoCamera(canvas,track,()=>{renderOnce=true})
   let cursor=track.nearest(spawn.x,spawn.z)
   let elapsed=0,accum=0,prev=0,lastImpact=-1,frame=0
-  let quality=prefs.quality||0,paint=prefs.paint||0,scale=1
+  let quality=prefs.quality||0,paint=prefs.paint||0,scale=1,fine=true
   let aa=lens.options.includes(prefs.aa)?prefs.aa:'Авто'
   const poses={main:toyota.cabinPose,partner:null,cockpit:false}
   const performanceBudget=new FrameBudget()
   let partner=null,partnerLight=null,partnerTires=null,pairChanged=false
+  function leaveTour(){
+    if(!tour)return
+    tour=null
+    get('hud').classList.remove('tour')
+    chase.preview=0
+    lens.cut()
+  }
   function takeWheel(){
     if(!pilot)return
+    leaveTour()
     pilot=null
     get('run').hidden=false
     run.join(cursor.m)
@@ -211,12 +221,12 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     const dpr=Math.min(devicePixelRatio,2,Math.sqrt(budget/(width*height)))*displayScale
     const w=Math.max(1,Math.floor(width*dpr)),h=Math.max(1,Math.floor(height*dpr))
     camera.aspect=width/height
-    detail(!photo.active&&(quality===2||(quality===0&&(small||scale<=.71))))
-    const high=quality===1 || (!small&&quality===0&&displayScale>.71)
-    const actual=lens.quality(high,aa,photo.active)
+    fine=quality===1||(!small&&quality===0&&(photo.active||performanceBudget.detailed))
+    detail(!photo.active&&!fine)
+    const actual=lens.quality(fine,aa,photo.active)
     get('aliasLabel').textContent=aa==='Авто'?'Авто · '+actual:aa
     lens.resize(w,h)
-    const mirror=reflectionSize(w,h,quality,small,high,actual)
+    const mirror=reflectionSize(w,h,quality,small,fine,actual)
     if(road.mirror.samples!==mirror.samples){
       road.mirror.dispose()
       road.mirror.samples=mirror.samples
@@ -306,8 +316,13 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     if(replay.active)toggleReplay()
     if(paused)pause()
     replay.reset()
+    leaveTour()
     run.reset();particles.reset();chase.reset();encounter.reset()
     pilot=automatic?new Pilot(track):null
+    if(automatic&&demo==='cinema'&&!chase.reduced){
+      tour=new TourCamera(track)
+      get('hud').classList.add('tour')
+    }
     get('run').hidden=automatic
     car.reset(spawn.x,spawn.z,automatic?spawn.heading:0)
     mainPose.reset()
@@ -350,6 +365,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     camera(){
       if(photo.active||paused)return
       if(replay.active){replay.angle();lens.cut();renderOnce=true}
+      else if(tour){leaveTour();hud.say('Погоня')}
       else hud.say(chase.change())
     },
     hide(){
@@ -503,9 +519,8 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     if(!frozen||renderOnce)mist.update(car,particles,tandem.active?partnerTires:null,tandem.car)
     airParticles(car,elapsed,weather)
     road.update(car,input,elapsed,tandem)
-    const view=photo.active?'still':replay.active?replay.cut:input.back?'rear':chase.mode
-    if(view!==previousView)lens.cut()
-    previousView=view
+    const liveCamera=tour&&!photo.active&&!replay.active&&!input.back?tour:null
+    let view=photo.active?'still':replay.active?replay.cut:input.back?'rear':chase.mode
     if(photo.active){
       photo.update(car,camera)
       chase.inside=false
@@ -515,18 +530,25 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       replay.direct(camera,track)
       chase.inside=false
     }else chase.update(car,dt,elapsed,started,input.back,toyota.cabinPose,encounter.enabled?lookout(cursor.m):0)
+    if(liveCamera){
+      // Keep chase tracking the actual direction of travel underneath the
+      // live edit, ready for steering input even in the middle of a drift.
+      view=liveCamera.place(camera,car,cursor,dt,fine)
+    }
+    if(view!==previousView)lens.cut()
+    previousView=view
     if(director&&director.scripted!==false&&!chase.inside)director.place(camera,car,track)
     get('meter').hidden=chase.inside
     const train=animateTrain(elapsed)
     observation.spin(elapsed)
     planting.wind(elapsed)
-    const listener=replay.active?{position:camera.position,
+    const listener=replay.active||liveCamera?{position:camera.position,
       heading:Math.atan2(camera.position.x-car.x,camera.position.z-car.z),
-      fixed:replay.shot===1,rate:replay.rate}:null
+      fixed:liveCamera?liveCamera.fixed:replay.shot===1,rate:liveCamera?1:replay.rate}:null
     audio.update(car,input,dt,weather,chase.inside,train,tandem,listener)
     illuminate(car,elapsed,pairChanged||(tandem.active&&tandem.car.speed>.08))
     pairChanged=false
-    cull(car,photo.active?1:quality||(!small&&scale>.71?0:2))
+    cull(car,photo.active?1:quality||(fine?0:2))
     stats.begin()
     if(refresh||!frozen){
       // The inaugural cubemap and a jump in replay time need current shadow
@@ -546,14 +568,15 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     poses.otherCar=tandem.active?tandem.car:null
     poses.partner=tandem.active?partner.cabinPose:null
     refining=lens.render(scene,camera,elapsed,still?0:clamp((car.speed-25)/46,0,1),still||replay.active?0:chase.nitro,car,dt,
-      poses,photo.active?photo:null,director)
+      poses,photo.active?photo:null,liveCamera||director)
     stats.end(frozen?0:raw,canvas)
     if(!clean&&!photo.active&&!replay.active)hud.update(car,run,started,tandem)
     frame++
     // Dynamic resolution changes only after sustained pressure, never a single stall.
     if(!quality && frame>16 && dt){
+      const previous=performanceBudget.detailed
       const next=performanceBudget.adapt(scale,raw)
-      if(next!==scale){scale=next;resize()}
+      if(next!==scale||(!small&&previous!==performanceBudget.detailed)){scale=next;resize()}
     }
   }
   get('progress').style.transform='scaleX(.95)'

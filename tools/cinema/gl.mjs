@@ -28,6 +28,15 @@ export function filmContext(width,height,debug=false){
     createFramebuffer:()=>({id:native.createFramebuffer()}),
     bindFramebuffer:(kind,obj)=>native.bindFramebuffer(kind,obj?.id||0),
     deleteFramebuffer:f=>native.deleteFramebuffer(f?.id||0),
+    // Releasing a GL texture unbinds every slot that referenced it. A
+    // subsequent allocation may immediately get the same integer name.
+    // Give Three the distinct object identities of WebGLTexture so its
+    // binding cache notices the new reflection after a resolution change.
+    createTexture:()=>({id:native.createTexture()}),
+    bindTexture:(target,t)=>native.bindTexture(target,t?.id||0),
+    deleteTexture:t=>native.deleteTexture(t?.id||0),
+    framebufferTexture2D:(target,point,face,t,level)=>native.framebufferTexture2D(target,point,face,t?.id||0,level),
+    framebufferTextureLayer:(target,point,t,level,layer)=>native.framebufferTextureLayer(target,point,t?.id||0,level,layer),
     drawBuffers:bufs=>{if(bufs.length!==1)throw Error('Unexpected output layout');native.drawBuffer(bufs[0])}
   }
   const ext={EXT_color_buffer_float:{},EXT_color_buffer_half_float:{},OES_texture_float_linear:{},

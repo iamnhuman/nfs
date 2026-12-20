@@ -4,19 +4,42 @@ import * as T from 'three'
 // important than waiting for a full 72-frame window at very low frame rates.
 export class FrameBudget {
   constructor(){this.clear()}
-  clear(){this.frames=this.total=this.slow=0}
+  clear(){
+    this.frames=this.total=this.slow=0
+    this.elapsed=this.fast=0
+    this.detailed=true
+    this.lastUpgrade=-Infinity
+    this.recovery=9
+  }
   adapt(scale,dt){
     if(dt<=0||dt>.8)return scale
     this.frames++;this.total+=dt
     if(dt>1/25)this.slow++
     const overload=this.frames>=14&&this.slow>=this.frames*.8
     if(!overload&&this.frames<72)return scale
-    const fps=this.frames/this.total
-    this.clear()
-    if(overload)return Math.max(.65,scale-.2)
-    if(fps<41)return Math.max(.65,scale-.12)
-    if(fps>58)return Math.min(1,scale+.04)
-    return scale
+    const seconds=this.total,fps=this.frames/seconds
+    this.frames=this.total=this.slow=0
+    this.elapsed+=seconds
+    const next=overload?Math.max(.65,scale-.2):fps<41?Math.max(.65,scale-.12):
+      fps>58?Math.min(1,scale+.04):scale
+    // Resolution can recover in small increments. Switching the whole
+    // mesh, MSAA and volume profile back at the same threshold produces
+    // a visible oscillation on GPUs that only reach 60 Hz in the light pass.
+    if(this.detailed&&next<=.71){
+      this.detailed=false
+      this.fast=0
+      // If the trial itself overloaded the GPU, give resolution priority
+      // for the next 45 seconds (90 after a second unsuccessful trial).
+      this.recovery=this.elapsed-this.lastUpgrade<11?Math.min(90,this.recovery*5):9
+    }else if(!this.detailed){
+      if(fps>58)this.fast+=seconds
+      else if(fps<50)this.fast=0
+      if(next>=.87&&fps>58&&this.fast>=this.recovery){
+        this.detailed=true
+        this.lastUpgrade=this.elapsed
+      }
+    }
+    return next
   }
 }
 

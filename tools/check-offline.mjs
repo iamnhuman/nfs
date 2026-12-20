@@ -69,8 +69,9 @@ assert.equal(manager.resolveURL('/assets/air.bin'),'/assets/air.bin')
 await assert.rejects(fetch(probe))
 console.log('OK • Standalone JS, embedded fonts and credits,',names.length,'matching assets,',meshes,'car meshes, HDR, URL cleanup.')
 if(process.argv.includes('--gpu')){
+  const tour=process.argv.includes('--cinema'),full=process.argv.includes('--full-hd')
   const {filmContext}=await import('./cinema/gl.mjs')
-  const w=640,h=360,gl=filmContext(w,h),events={},queue=[],data=pages?[]:nodes()
+  const w=full?1920:640,h=full?1080:360,gl=filmContext(w,h),events={},queue=[],data=pages?[]:nodes()
   function element(){
     const e=createCanvas(420,456)
     e.setAttribute=e.addEventListener=e.removeEventListener=e.blur=()=>{}
@@ -100,7 +101,7 @@ if(process.argv.includes('--gpu')){
       addEventListener(){},createElement:element,createElementNS:(_,tag)=>tag==='img'?image():element(),
       getElementById:id=>controls[id],querySelectorAll:q=>q==='script[data-bayside-asset]'?data:[]},
     window:{addEventListener:(name,fn)=>{events[name]=fn}},
-    location:{search:''},localStorage:{getItem(){throw Error('Storage disabled')},setItem(){}},
+    location:{search:tour?'?demo=cinema':''},localStorage:{getItem(){throw Error('Storage disabled')},setItem(){}},
     matchMedia:()=>({matches:false}),innerWidth:w,innerHeight:h,devicePixelRatio:1,
     requestAnimationFrame:fn=>queue.push(fn)
   })
@@ -116,9 +117,43 @@ if(process.argv.includes('--gpu')){
   assert.ok(data.every(n=>n.removed),'Unconsumed assets')
   if(pages)assert.equal(requested.size,names.length)
   assert.equal(controls.hud.hidden,false)
+  // Exercise the entire *packaged* tour and cross the finish line. Read
+  // only summary statistics. A black pass or an unexposed camera cut fails.
+  if(tour){
+    const pixels=Buffer.alloc(w*h*4)
+    let low=255,high=0,peak=0,cold=0
+    // These are simulated clock ticks, independent of execution time.
+    const fps=full?60:30,frames=68*fps,sizes=new Set()
+    for(let i=0;i<frames;i++){
+      queue.shift()(now+=1000/fps)
+      if(i%(fps/10)!==0)continue
+      assert.equal(gl.frame(pixels,0,1),0)
+      // The test context owns a fixed backing store. After an adaptive
+      // resize only the lower-left part contains the current viewport.
+      const {width,height}=controls.world
+      assert.ok(width>0&&height>0&&width<=w&&height<=h)
+      sizes.add(width+'x'+height)
+      let sum=0,n=0
+      for(let y=0;y<height;y+=3)for(let x=y%7;x<width;x+=7){
+        const k=4*(y*w+x)
+        sum+=.2126*pixels[k]+.7152*pixels[k+1]+.0722*pixels[k+2]
+        n++
+      }
+      low=Math.min(low,sum/n);high=Math.max(high,sum/n)
+      peak=Math.max(peak,+controls.speed.textContent)
+      if(i>3*fps&&+controls.speed.textContent<32)cold++
+    }
+    assert.equal(controls.run.hidden,true)
+    assert.ok(low>8&&high<238,'Invalid live tour exposure')
+    assert.ok(peak>135&&cold===0,'Car stopped during live tour')
+    if(full)assert.deepEqual([...sizes],['1920x1080'])
+    else assert.ok(sizes.size>1,'Test needs to cross the resolution threshold')
+    console.log('Live tour •',frames,'frames • peak',peak,'km/h • Y',low.toFixed(1),'…',high.toFixed(1),Array.from(sizes).join(', '))
+  }
   events.keydown({code:'KeyW',target:{},preventDefault(){}})
   for(let i=0;i<42;i++)queue.shift()(now+=1000/60)
   assert.ok(+controls.speed.textContent>5,'No acceleration')
+  assert.equal(controls.run.hidden,false)
   gl.finish()
   assert.equal(gl.getError(),0)
   console.log('OK • Local CGL,',pages?'Pages layout on mock origin,':'offline layout,','storage disabled, manual drive to',controls.speed.textContent,'km/h.')

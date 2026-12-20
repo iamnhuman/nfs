@@ -46,3 +46,38 @@ test('resolution ignores isolated stalls, reacts to sustained overload and recov
   frames(72*10,120)
   assert.equal(scale,1)
 })
+
+test('a device that only sustains 60 Hz at reduced detail does not swap profiles every few seconds',()=>{
+  const budget=new FrameBudget()
+  let scale=1,time=0,swaps=0
+  while(time<65){
+    const high=budget.detailed
+    const dt=1/(high?30:60)
+    scale=budget.adapt(scale,dt)
+    if(high!==budget.detailed)swaps++
+    time+=dt
+  }
+  assert.ok(swaps>0&&swaps<=5)
+  assert.equal(budget.detailed,false)
+  assert.equal(scale,1,'recover native resolution even if the costly profile is deferred')
+  for(let i=0;i<92*60;i++)scale=budget.adapt(scale,1/60)
+  assert.equal(budget.detailed,true)
+  assert.equal(scale,1)
+})
+
+test('a brief recovery cannot toggle MSAA and geometric detail in auto mode',()=>{
+  const budget=new FrameBudget()
+  let scale=1
+  const frames=(count,dt)=>{for(let i=0;i<count;i++)scale=budget.adapt(scale,dt)}
+  frames(28,.06)
+  assert.equal(budget.detailed,false)
+  frames(72*7,1/60)
+  assert.ok(scale>.85)
+  assert.equal(budget.detailed,false)
+  frames(72,1/60)
+  assert.equal(budget.detailed,true)
+  frames(28,.06)
+  assert.equal(budget.detailed,false)
+  budget.clear()
+  assert.equal(budget.detailed,true)
+})

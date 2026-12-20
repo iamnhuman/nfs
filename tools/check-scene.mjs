@@ -106,7 +106,7 @@ function inspect(scene,renderer){
     }
   })
 }
-let step,rt=null,renders=0,prints=0,previousFrame=null,temporalReads=0,filters=new Set()
+let step,rt=null,renders=0,prints=0,previousFrame=null,temporalReads=0,filters=new Set(),iris=0
 class Renderer{
   debug={checkShaderErrors:false}
   info={render:{calls:0,triangles:0},autoReset:true,reset(){}}
@@ -144,6 +144,7 @@ class Renderer{
     }
     if(mat?.name==='Optics'){
       const u=mat.uniforms
+      iris=u.bokeh.value.y
       assert.equal(u.frameTex.value.generateMipmaps,true)
       filters.add(u.spatial.value)
       if(u.spatial.value===2)assert.equal(u.frameTex.value,previousFrame)
@@ -176,7 +177,8 @@ function elem(id){
     if(name==='click')buttons[id]=fn
     if(name==='input')ranges[id]=fn
   }
-  e.style={};e.classList={toggle(){},add(){},remove(){}}
+  const tags=new Set()
+  e.style={};e.classList={toggle(){},add:n=>tags.add(n),remove:n=>tags.delete(n),contains:n=>tags.has(n)}
   e.blur=()=>{}
   return e
 }
@@ -184,12 +186,13 @@ const html=fs.readFileSync('web/index.html','utf8')
 const elems=Object.fromEntries([...html.matchAll(/id="(\w+)"/g)].map(m=>[m[1],elem(m[1])]))
 elems.rpm=elem();elems.fuel=elem()
 let storage
-const demo=process.argv.includes('--demo')
-if(demo)globalThis.location={search:'?demo=lap'}
+const cinema=process.argv.includes('--cinema'),reduced=process.argv.includes('--reduced')
+const demo=cinema||process.argv.includes('--demo')
+if(demo)globalThis.location={search:cinema?'?demo=cinema':'?demo=lap'}
 Object.assign(globalThis,{
   document:{addEventListener(){},createElement:elem,getElementById:id=>elems[id],querySelectorAll:()=>[]},
   window:{addEventListener(k,f){events[k]=f}},localStorage:{getItem(){},setItem(key,val){storage=JSON.parse(val)}},
-  matchMedia:query=>({matches:mobile&&query.includes('pointer')}),
+  matchMedia:query=>({matches:mobile&&query.includes('pointer')||reduced&&query.includes('reduced-motion')}),
   innerWidth:mobile?390:1600,innerHeight:mobile?844:900,devicePixelRatio:1,requestAnimationFrame:fn=>fn(0)
 })
 await start(e=>{throw e},()=>new Renderer())
@@ -200,11 +203,27 @@ simulate(3)
 assert.equal(elems.loading.hidden,true)
 if(demo){
   assert.equal(elems.run.hidden,true)
-  assert.equal(elems.weather.textContent,'Синие сумерки')
+  assert.equal(elems.weather.textContent,cinema?'Золотой час':'Синие сумерки')
+  const directed=cinema&&!reduced
+  assert.equal(elems.hud.classList.contains('tour'),directed)
+  assert.equal(iris>0,directed&&!mobile)
   simulate(120)
   const speed=+elems.speed.textContent
   assert.ok(speed>50)
   press('KeyB');simulate(3);press('KeyB',false)
+  assert.equal(iris,0)
+  simulate(2)
+  assert.equal(iris>0,directed&&!mobile)
+  if(directed){
+    press('KeyF');simulate(2)
+    assert.equal(elems.studio.hidden,false)
+    press('KeyF');simulate(2)
+    assert.equal(elems.hud.classList.contains('tour'),true)
+    if(mobile){
+      press('KeyC');simulate(2)
+      assert.equal(elems.hud.classList.contains('tour'),false)
+    }
+  }
   assert.equal(elems.run.hidden,true)
   press('Escape');simulate(2)
   buttons.paint({currentTarget:elems.paint})
@@ -214,6 +233,8 @@ if(demo){
   press('Escape');simulate(1)
   press('KeyW');simulate(1);press('KeyW',false)
   assert.equal(elems.run.hidden,false)
+  assert.equal(elems.hud.classList.contains('tour'),false)
+  assert.equal(iris,0)
   assert.ok(+elems.speed.textContent>=speed)
   assert.equal(elems.time.textContent,'до старта')
   press('KeyR');simulate(3)

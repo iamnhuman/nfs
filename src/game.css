@@ -11,6 +11,11 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--aqua);outline-offse
 #world{display:block;cursor:grab}
 #world:active{cursor:grabbing}
 #hud{pointer-events:none;text-shadow:0 2px 9px #000b}
+#hud.tour #map,#hud.tour #meter{display:none}
+@media (hover:hover){
+ #hud.tour #tools{opacity:.16;transition:opacity .25s}
+ #hud.tour #tools:is(:hover,:focus-within){opacity:1}
+}
 #run,#tools,#map,#meter,#combo,#keys,#notice{position:absolute}
 #run{top:calc(var(--pad) + env(safe-area-inset-top));left:var(--pad)}
 .brand{display:flex;align-items:center;font:italic 800 24px/.88 Barlow,Arial,sans-serif;letter-spacing:-.04em}
