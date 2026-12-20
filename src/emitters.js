@@ -6,11 +6,14 @@ import * as T from 'three'
 // The mesh is a unit quad. The original 3D dimensions stay in instanceMatrix.
 const project=/* glsl */`
   uniform vec4 lampViewport;
+  uniform float emittingSide;
   varying vec4 lampFootprint;
+  varying float lensPower;
   float det2(vec2 a,vec2 b){ return abs(a.x*b.y-a.y*b.x); }
   void diffuser(inout vec4 viewPos,inout vec4 clipPos){
     mat4 frame=modelViewMatrix*instanceMatrix;
     vec3 p=frame[3].xyz;
+    lensPower=1.;
     // Avoid exploding perspective derivatives when a lamp passes the eye
     // outside the frustum. Long strips can still enter it through either end.
     vec3 bound=.5*(abs(frame[0].xyz)+abs(frame[1].xyz)+abs(frame[2].xyz));
@@ -23,6 +26,13 @@ const project=/* glsl */`
     vec2 viewport=lampViewport.zw;
     vec2 scale=-.5*viewport*vec2(projectionMatrix[0][0],projectionMatrix[1][1])/p.z;
     vec3 u=frame[0].xyz,v=frame[1].xyz,w=frame[2].xyz;
+    // A delineator recessed in concrete emits towards the road. Suppress
+    // the filter's tail behind its backing, retaining the slight wrap of
+    // the exposed glass edge at grazing angles in both camera passes.
+    if(emittingSide!=0.){
+      float facing=-emittingSide*dot(normalize(u),normalize(p));
+      lensPower=smoothstep(-.14,.044,facing);
+    }
     // Project the complete solid, including the side visible at grazing angles.
     vec2 x=scale*(u.xy-p.xy*(u.z/p.z));
     vec2 y=scale*(v.xy-p.xy*(v.z/p.z));
@@ -52,6 +62,7 @@ const project=/* glsl */`
 `
 const integrate=/* glsl */`
   varying vec4 lampFootprint;
+  varying float lensPower;
   // Integral from -infinity to t. The difference across both edges is
   // continuous even for a 0.05 pixel high lens crossing a sample centre.
   vec2 integratedLight(vec2 t){
@@ -62,7 +73,7 @@ const integrate=/* glsl */`
   float lampCoverage(){
     vec2 p=abs(lampFootprint.xy),r=lampFootprint.zw;
     vec2 coverage=integratedLight(r-p)-integratedLight(-r-p);
-    return clamp(coverage.x*coverage.y,0.,1.);
+    return lensPower*clamp(coverage.x*coverage.y,0.,1.);
   }
 `
 
@@ -71,10 +82,11 @@ export function opticalLens(material){
   material.name='Road light • area filter'
   material.transparent=true
   material.depthWrite=false
-  material.customProgramCacheKey=()=> 'road-led-area-v1'
+  material.customProgramCacheKey=()=> 'road-led-area-v2'
   material.onBeforeRender=renderer=>renderer.getCurrentViewport(viewport.value)
   material.onBeforeCompile=shader=>{
     shader.uniforms.lampViewport=viewport
+    shader.uniforms.emittingSide={value:material.userData.emittingSide??0}
     shader.vertexShader=project+shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\ndiffuser(mvPosition,gl_Position);')
     shader.fragmentShader=integrate+shader.fragmentShader.replace('#include <opaque_fragment>',

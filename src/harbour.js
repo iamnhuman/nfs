@@ -1,15 +1,19 @@
 import * as T from 'three'
+import {GRID,farTower} from './track.js'
 import {addLeviathan,steps} from './leviathan.js'
 import {harbourSun} from './quay-shadow.js'
 import {QuayDust} from './ash.js'
 import {breakwaters} from './demolition.js'
 
 export const landfall=[3.92,7.18]
+// Start with the right foot planted and the claw already rising. The hand,
+// breakage cache, dust and delayed sound still share the same authored clock.
+export const windUp=2.52
 
 export function targets(){
   return [
     {side:1,x:-30,z:-321,h:52,at:landfall[0],flash:new T.Vector4(0,0,0,0)},
-    {side:-1,x:-135,z:-319,h:61,at:landfall[1],flash:new T.Vector4(0,0,0,0)}
+    {side:-1,...farTower,at:landfall[1],flash:new T.Vector4(0,0,0,0)}
   ]
 }
 
@@ -21,12 +25,12 @@ export class HarbourClock{
   toggle(m,time){
     this.enabled=!this.enabled
     this.reset()
-    if(this.enabled&&m>=74&&m<=530)this.history.push({time,start:time})
+    if(this.enabled&&m>=GRID-.01&&m<=530)this.history.push({time,start:time})
   }
   tick(m,time,moving){
     if(!this.enabled||!moving)return
     const active=this.history.at(-1).start!==null
-    const arm=m>=74&&m<371
+    const arm=m>=GRID-.01&&m<371
     const clear=m>925&&m<1190
     if(active&&clear||!active&&arm){
       this.history.push({time,start:arm?time:null})
@@ -37,7 +41,7 @@ export class HarbourClock{
     if(!this.enabled)return -Infinity
     for(let i=this.history.length-1;i>=0;i--){
       const entry=this.history[i]
-      if(time>=entry.time)return entry.start===null?null:time-entry.start
+      if(time>=entry.time)return entry.start===null?null:windUp+(time-entry.start)
     }
     return null
   }
@@ -58,8 +62,10 @@ export function addHarbour(scene,weather,maps,strikes,building,small,renderer,{d
     creature.visible=age!==-Infinity
     const t=age??-1
     if(creature.visible){
-      const idle=-.11*Math.sin(elapsed*.8)-.54
-      move(T.MathUtils.lerp(idle,t,T.MathUtils.smoothstep(t,0,.455)))
+      // Breathe in the launch pose while parked, without consuming the hit.
+      const sway=.019*Math.sin(elapsed*.93)
+      const blend=age===null?1:t>=windUp?1-T.MathUtils.smoothstep(t,windUp,windUp+.18):0
+      move((age??windUp)+sway*blend)
     }
     const active=wreck(t)
     if(shadow){

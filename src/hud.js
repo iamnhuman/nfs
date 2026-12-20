@@ -1,3 +1,5 @@
+import {GRID} from './track.js'
+
 export const get=id=>document.getElementById(id)
 const format=n=>Math.round(n).toLocaleString('ru-RU')
 const two=n=>String(n).padStart(2,'0')
@@ -40,10 +42,11 @@ function mapView(track) {
   g.closePath()
   g.strokeStyle='#151e2cc9';g.lineWidth=19;g.stroke()
   g.strokeStyle='#fcfcfccc';g.lineWidth=9;g.stroke()
+  const line=track.at(GRID)
   g.fillStyle='#151e2c'
-  g.fillRect(x(0)-15,y(186)-5,30,10)
+  g.fillRect(x(line.x)-15,y(line.z)-5,30,10)
   g.fillStyle='white'
-  for(let i=0;i<6;i++)g.fillRect(x(0)-15+i*5,y(186)-5+i%2*5,5,5)
+  for(let i=0;i<6;i++)g.fillRect(x(line.x)-15+i*5,y(line.z)-5+i%2*5,5,5)
   function marker(car,color,scale){
     ctx.save()
     ctx.translate(x(car.x),y(car.z));ctx.rotate(-car.heading)

@@ -7,7 +7,7 @@ import {MeshoptSimplifier as simplify} from 'meshoptimizer/simplifier'
 
 globalThis.self=globalThis
 globalThis.createImageBitmap=async()=>({width:1,height:1})
-const bytes=fs.readFileSync('public/assets/trueno.glb')
+const bytes=fs.readFileSync('public/assets/supra.glb')
 const gltf=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(Uint8Array.from(bytes).buffer,'')
 await simplify.ready
 const entries=[],parts=[]
@@ -32,7 +32,7 @@ gltf.scene.traverse(m=>{
   if(n<700){total+=n;return}
   const silhouette=/Primary|Secondary|Windows|Trim|LampCovers/.test(m.name)
   const cabin=/Interior|Steering/.test(m.name)
-  const ratio=silhouette?.39:cabin?.102:.184
+  const ratio=silhouette?.24:cabin?.102:.157
   const cap=silhouette?.006:.023
   const [lod,err]=simplify.simplifyWithAttributes(indices,positions,3,attributes,5,
     [.046,.046,.046,.117,.117],null,Math.floor(n*ratio)*3,cap,['Permissive','Prune'])
@@ -47,5 +47,5 @@ header.writeUInt32LE(0x38364c44,0)
 header.writeUInt32LE(meta.length,4)
 meta.copy(header,8)
 const result=Buffer.concat([header,...parts])
-fs.writeFileSync('public/assets/trueno-lod.bin',result)
+fs.writeFileSync('public/assets/supra-lod.bin',result)
 console.log(source,'triangles, reduced to',total,'for secondary passes,',result.length,'bytes')

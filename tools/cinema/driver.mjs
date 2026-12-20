@@ -1,7 +1,7 @@
 // A reproducible stunt driver. The film and the continuous lap are driven
 // through the same five inputs, fixed timestep and wall checks as the game.
 import {CarDynamics} from '../../src/dynamics.js'
-import {Circuit} from '../../src/track.js'
+import {Circuit,GRID} from '../../src/track.js'
 import {Pilot} from '../../src/pilot.js'
 import {hallWeight} from '../../src/depot.js'
 import {HarbourClock} from '../../src/harbour.js'
@@ -9,10 +9,10 @@ import {pathToFileURL} from 'node:url'
 
 export const step=1/120
 export class Driver extends Pilot {
-  constructor(track,rain=0,launch=0){
+  constructor(track,rain=0,launch=0,origin=GRID){
     super(track)
     this.car=new CarDynamics()
-    const spawn=track.at(0)
+    const spawn=track.at(origin)
     this.car.reset(spawn.x,spawn.z,spawn.heading)
     this.rain=rain
     this.harbour=new HarbourClock()
@@ -25,7 +25,6 @@ export class Driver extends Pilot {
   }
   drive(){
     const {track,car,input,cursor:p,rain}=this
-    const v=car.speed
     this.plan(car,p,rain,step)
     if(this.time<this.launch){
       input.steer=0;input.throttle=0
@@ -39,18 +38,19 @@ export class Driver extends Pilot {
     const hit=track.contain(car,this.cursor)
     if(hit>.001)this.collisions++
     this.time+=step
-    this.harbour.tick(this.cursor.m,this.time,v>1)
+    this.harbour.tick(this.cursor.m,this.time,input.throttle>0||car.speed>.1)
   }
 }
-export function drive(track,rain=0,launch=0,tail=0){
-  const driver=new Driver(track,rain,launch)
+export function drive(track,rain=0,launch=0,tail=0,origin=GRID){
+  const driver=new Driver(track,rain,launch,origin)
   const states=[]
   let finish=null
   do{
     const {time,car,cursor,input,harbour}=driver
     states.push({time,car:{...car},m:cursor.m,offset:cursor.lateral,input:{...input},age:harbour.at(time)})
     driver.drive()
-    if(finish===null&&driver.cursor.m<1&&cursor.m>track.length-5)finish=driver.time
+    if(finish===null&&track.raceDistance(driver.cursor.m,origin)<1&&
+        track.raceDistance(cursor.m,origin)>track.length-5)finish=driver.time
     if(finish!==null&&driver.time>=finish+tail)break
   }while(driver.time<103)
   return {driver,states,finish}

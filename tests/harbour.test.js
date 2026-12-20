@@ -2,15 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {ProbeQueue} from '../src/light.js'
-import {HarbourClock,addHarbour,lookout,targets} from '../src/harbour.js'
+import {HarbourClock,addHarbour,lookout,targets,windUp} from '../src/harbour.js'
 import {joint,tread,steps,addLeviathan} from '../src/leviathan.js'
 import {harbourMotion} from '../src/harbour-motion.js'
+import {CarDynamics} from '../src/dynamics.js'
+import {body} from '../src/gt500.js'
 import {Chase} from '../src/camera.js'
 import {TourCamera} from '../src/tour.js'
 import {readFileSync} from 'node:fs'
 import {readMinus} from '../src/minus-model.js'
 import {Conditions} from '../src/conditions.js'
-import {Circuit} from '../src/track.js'
+import {Circuit,GRID} from '../src/track.js'
 import {drive} from '../tools/cinema/driver.mjs'
 import {picture,edit} from '../tools/cinema/picture.mjs'
 
@@ -76,22 +78,23 @@ test('a parked car completes one homogeneous capture after the weather or harbou
 test('the harbour is armed by driving, supports historical reads and re-arms out of sight',()=>{
   const c=new HarbourClock()
   assert.equal(c.at(0),null)
-  c.tick(74,50,false)
-  c.tick(10,55,true)
+  c.tick(GRID,50,false)
+  c.tick(GRID-.1,55,true)
   assert.equal(c.at(56),null)
-  c.tick(75,59,true)
+  c.tick(GRID,59,true)
   c.tick(287,64,true)
   assert.equal(c.at(58),null)
-  assert.equal(c.at(69),10)
+  assert.equal(c.at(59),windUp)
+  assert.equal(c.at(69),windUp+10)
   c.tick(995,82,true)
   assert.equal(c.at(84),null)
-  assert.equal(c.at(69),10)
-  c.tick(82,105,true)
-  assert.equal(c.at(106),1)
-  c.toggle(206,106)
+  assert.equal(c.at(69),windUp+10)
+  c.tick(GRID,105,true)
+  assert.equal(c.at(106),windUp+1)
+  c.toggle(256,106)
   assert.equal(c.at(106),-Infinity)
-  c.toggle(206,107)
-  assert.equal(c.at(108),1)
+  c.toggle(256,107)
+  assert.equal(c.at(108),windUp+1)
   c.reset()
   assert.equal(c.at(108),null)
   assert.equal(lookout(0),0)
@@ -244,13 +247,16 @@ test('both stunt runs cross the timing line on the game integrator without a wal
     const track=new Circuit()
     const {driver,finish,states}=drive(track,wet,0,.5)
     assert.ok(finish>50&&finish<90)
-    assert.ok(states.at(-1).m>5&&states.at(-1).m<40)
+    const over=track.raceDistance(states.at(-1).m)
+    assert.ok(over>5&&over<40)
+    assert.equal(track.raceDistance(states[0].m),0)
     assert.equal(driver.collisions,0)
     assert.ok(driver.driftSeconds>12)
     assert.ok(driver.maxOffset<6)
     for(const event of targets()){
       const hit=states.find(s=>s.age>=event.at)
-      assert.ok(hit.m>190&&hit.m<400)
+      assert.ok(hit.m>=GRID&&hit.m<400)
+      assert.ok(hit.time<=(event.side===1?1.43:4.69))
     }
   }
 })
@@ -289,6 +295,39 @@ test('the head and both impacts stay in frame for the chase and live tour',t=>{
       }
       assert.equal(hit.size,2)
     }
+  }
+})
+
+test('a straight throttle launch shows both hits and keeps the whole car on a phone',t=>{
+  const original=globalThis.matchMedia
+  globalThis.matchMedia=()=>({matches:false})
+  t.after(()=>{if(original)globalThis.matchMedia=original;else delete globalThis.matchMedia})
+  const track=new Circuit(),spawn=track.at(GRID),up=point(0,1,0),p=point()
+  for(const aspect of [16/9,390/844])for(const boost of [0,1]){
+    const camera=new T.PerspectiveCamera(50,aspect,.1,1220)
+    const chase=new Chase(camera,{addEventListener(){}},track)
+    const clock=new HarbourClock(),car=new CarDynamics(),impacts=targets()
+    car.reset(spawn.x,spawn.z,spawn.heading)
+    for(let i=0;i<=570;i++){
+      car.step(1/120,{throttle:1,boost})
+      const cursor=track.nearest(car.x,car.z)
+      track.contain(car,cursor)
+      if(i%2)continue
+      clock.tick(cursor.m,i/120,true)
+      chase.update(car,1/60,i/120,true,false,null,lookout(cursor.m))
+      camera.updateMatrixWorld()
+      if(impacts.length&&clock.at(i/120)>=impacts[0].at){
+        const e=impacts.shift()
+        p.set(e.x,e.h,e.z).project(camera)
+        assert.ok(Math.abs(p.x)<.91&&Math.abs(p.y)<.88)
+      }
+      if(aspect<1)for(const x of [-body.halfWidth,body.halfWidth])for(const z of [-body.halfLength,body.halfLength]){
+        p.set(x,0,z).applyAxisAngle(up,car.heading)
+        p.x+=car.x;p.z+=car.z;p.project(camera)
+        assert.ok(Math.abs(p.x)<.95&&Math.abs(p.y)<1)
+      }
+    }
+    assert.equal(impacts.length,0)
   }
 })
 

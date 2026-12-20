@@ -1,7 +1,8 @@
 // Numerical strobing test. The car is on a virtual rolling road with the
 // camera and lights held fixed. Accumulate luminance differences in memory.
 import assert from 'node:assert/strict'
-import {Vector3} from 'three'
+import {Vector3,MathUtils} from 'three'
+import {flank} from '../supra/profile.mjs'
 import {offscreen} from './offscreen.mjs'
 import {axle} from '../../src/rolling.js'
 
@@ -49,11 +50,14 @@ const {gl,step}=await offscreen(width,height,director)
 const indices=group=>{
   const q=[]
   for(let i=0;i<120;i++)for(let j=0;j<10;j++){
-    const angle=i*Math.PI/60,r=.065+j*.011
-    const p=new Vector3(-.096,r*Math.cos(angle),r*Math.sin(angle))
+    // Follow the concave casting rather than a plane through the tyre.
+    const angle=i*Math.PI/60,r=.065+j*.015
+    const half=.5*(group?axle.rearWidth:axle.frontWidth)
+    const depth=.04+(half-.056)*MathUtils.smoothstep(r,.051,.221)
+    const p=new Vector3(-depth,r*Math.cos(angle),r*Math.sin(angle))
     if(group===0)p.applyAxisAngle(new Vector3(0,1,0),turn)
     p.x-=axle.halfTrack;p.y+=axle.height;p.z+=group?axle.rear:axle.front
-    if(group===2)p.set(-.798,.674+j*.01,(i-60)*.005)
+    if(group===2)p.copy(flank(-1,(i-60)*.005,.52+j*.009))
     p.applyMatrix4(body.matrixWorld).project(camera)
     assert.ok(Math.abs(p.x)<1&&Math.abs(p.y)<1)
     q.push(4*(Math.floor((p.y*.5+.5)*height)*width+Math.floor((p.x*.5+.5)*width)))

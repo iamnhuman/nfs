@@ -6,7 +6,7 @@ import {wheelExposure} from '../src/rolling.js'
 
 test('rotational shutter distinguishes driven, braked and reversing axles and is off for stills',()=>{
   const rates=new T.Vector4()
-  const car={gear:1,speed:15.55,steerAngle:-.48,wheelSpin:64.5}
+  const car={gear:1,speed:17.5,steerAngle:-.48,wheelSpin:64.5}
   wheelExposure(rates,car,.008)
   assert.ok(Math.abs(rates.z-.4)<1e-8&&Math.abs(rates.w-.516)<1e-8)
   assert.ok(Math.abs(Math.atan2(rates.y,rates.x)-car.steerAngle)<1e-8)
@@ -18,7 +18,7 @@ test('rotational shutter distinguishes driven, braked and reversing axles and is
   assert.ok(rates.w<0&&rates.z<0)
   car.speed=73
   wheelExposure(rates,car,.09)
-  assert.equal(rates.z,-Math.PI/4)
+  assert.equal(rates.z,-Math.PI/5)
   for(const [c,time] of [[null,.008],[car,0]])assert.deepEqual(wheelExposure(rates,c,time).toArray(),[1,0,0,0])
 })
 
@@ -111,4 +111,25 @@ test('temporal history has two alternating HDR buffers, drops stale data after c
   pass.resize(190,121,false)
   assert.equal(freed,2)
   assert.equal(pass.apply(renderer,null,true),raw)
+})
+
+test('the byte fallback keeps only the road history and never allocates an HDR attachment',()=>{
+  const raw=new T.Texture()
+  let calls=0,previous
+  const pass=temporalResolve((name,u,shader)=>({name,u,shader}),{},raw,T.UnsignedByteType)
+  const renderer={
+    setRenderTarget(t){assert.equal(t.texture.type,T.UnsignedByteType)},
+    render({u,shader}){
+      assert.ok(u.wetOnly.value)
+      assert.match(shader,/^#define ROAD_DEPTH_8/)
+      assert.equal(u.lastColor.value,previous??null)
+      calls++
+    }
+  }
+  pass.resize(960,540,true,true)
+  previous=pass.apply(renderer,null,false,1/30)
+  assert.notEqual(previous,pass.apply(renderer,null,true,1/30))
+  assert.equal(calls,2)
+  pass.resize(960,540,false)
+  assert.equal(pass.apply(renderer,null,false),raw)
 })

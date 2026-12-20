@@ -3,38 +3,38 @@ layout: null
 permalink: /index.html
 ---
 <!doctype html>
-<html data-public-root="./public/" data-light-version="82872796dfe6" lang="ru" prefix="og: https://ogp.me/ns#">
+<html data-public-root="./public/" data-light-version="b8adba7946b7" data-vehicle-version="fbfffa4108e7" lang="ru" prefix="og: https://ogp.me/ns#">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#0a1018">
-  <title>Bayside 86 — дрифт на Toyota AE86</title>
-  <meta name="description" content="Заводи Toyota Sprinter Trueno и выходи на мокрую трассу японского порта. Проходи повороты в заносе один или в паре. Играй прямо в браузере.">
+  <title>Bayside GT — дрифт на Toyota GR Supra GT500</title>
+  <meta name="description" content="Заводи Toyota GR Supra GT500 и выходи на мокрую трассу японского порта. Проходи повороты в заносе один или в паре. Играй прямо в браузере.">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Bayside 86">
+  <meta property="og:site_name" content="Bayside GT">
   <meta property="og:locale" content="ru_RU">
-  <meta property="og:title" content="Bayside 86 — дрифт на Toyota AE86">
-  <meta property="og:description" content="Выезжай на мост в золотой час. Впереди мокрые улицы порта, парный дрифт и Годзилла. Играй прямо в браузере.">
+  <meta property="og:title" content="Bayside GT — дрифт на Toyota GR Supra GT500">
+  <meta property="og:description" content="Бери старт на мосту, пока Годзилла рушит башни порта. Веди GR Supra GT500 по мокрым улицам в одиночку или в парном дрифте.">
   <meta property="og:url" content="https://iamnhuman.github.io/nfs/">
-  <meta property="og:image" content="https://iamnhuman.github.io/nfs/public/bayside-86.jpg?v=4bf499975a3c">
-  <meta property="og:image:secure_url" content="https://iamnhuman.github.io/nfs/public/bayside-86.jpg?v=4bf499975a3c">
+  <meta property="og:image" content="https://iamnhuman.github.io/nfs/public/bayside-gt.jpg?v=1c20779d4a2b">
+  <meta property="og:image:secure_url" content="https://iamnhuman.github.io/nfs/public/bayside-gt.jpg?v=1c20779d4a2b">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Белая Toyota AE86 в заносе на мокрой дороге. За мостом Годзилла обрушивает башню.">
+  <meta property="og:image:alt" content="Гоночная Toyota GR Supra GT500 в заносе на мокрой дороге. За мостом Годзилла обрушивает башню.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Bayside 86 — дрифт на Toyota AE86">
-  <meta name="twitter:description" content="Мокрые улицы японского порта, парный дрифт и Годзилла. Играй прямо в браузере.">
-  <meta name="twitter:image" content="https://iamnhuman.github.io/nfs/public/bayside-86.jpg?v=4bf499975a3c">
-  <meta name="twitter:image:alt" content="Toyota AE86 в заносе. На дальнем причале Годзилла рушит башню.">
+  <meta name="twitter:title" content="Bayside GT — дрифт на Toyota GR Supra GT500">
+  <meta name="twitter:description" content="За рулём GR Supra GT500. Мокрые улицы японского порта, парный дрифт и Годзилла.">
+  <meta name="twitter:image" content="https://iamnhuman.github.io/nfs/public/bayside-gt.jpg?v=1c20779d4a2b">
+  <meta name="twitter:image:alt" content="Toyota GR Supra GT500 в заносе. На дальнем причале Годзилла рушит башню.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23ff5631' d='M12 6h8L9 34H1zM23 6h16L28 34H12z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./play/game.css?v=26cc6ac19dff">
+  <link rel="stylesheet" href="./play/game.css?v=e7742ef16e06">
 </head>
 <body>
-  <canvas id="world" aria-label="Bayside 86. Портовая трасса, Toyota AE86"></canvas>
+  <canvas id="world" aria-label="Bayside GT. Портовая трасса, Toyota GR Supra GT500"></canvas>
   <div id="hud" hidden>
     <div id="run">
-      <div class="brand"><i></i>BAYSIDE<span>86</span></div>
+      <div class="brand"><i></i>BAYSIDE <span>GT</span></div>
       <div class="scoreline"><b id="score">0</b><em>DRIFT PTS</em></div>
       <div class="stat">Круг <span id="lap">01</span><span id="time">0:00.00</span></div>
       <div id="linkInfo" hidden>Тандем <b id="linkTime">0.00 с</b> · <span id="separation"></span></div>
@@ -77,7 +77,7 @@ permalink: /index.html
   </div>
   <section id="menu" hidden>
     <div class="panel">
-      <div class="brand"><i></i>BAYSIDE<span>86</span></div>
+      <div class="brand"><i></i>BAYSIDE <span>GT</span></div>
       <h1>Пауза</h1>
       <div class="stats">Рекорд <b id="best">0</b> Лучший круг <b id="lapbest">—</b></div>
       <button id="resume">Продолжить</button>
@@ -104,7 +104,7 @@ permalink: /index.html
           <dt>Геймпад</dt><dd>Левый стик, RT и LT, A для ручника, X для нитро</dd>
         </dl>
       </div>
-      <a href="./public/credits.txt" target="_blank" rel="noopener">Модель Toyota AE86 © Martin Trafas · Авторы и лицензии</a>
+      <a href="./public/credits.txt" target="_blank" rel="noopener">GR Supra GT500 · Авторы и лицензии</a>
     </div>
   </section>
   <section id="playback" hidden aria-label="Повтор заезда">
@@ -127,11 +127,11 @@ permalink: /index.html
     <span>Потяни, чтобы повернуть · H скрывает панель</span>
   </section>
   <div id="loading">
-    <div class="brand"><i></i>BAYSIDE<span>86</span></div>
+    <div class="brand"><i></i>BAYSIDE <span>GT</span></div>
     <div class="measure"><div id="progress"></div></div>
     <span id="stage">Загрузка трассы</span>
     <button hidden id="retry">Повторить</button>
   </div>
-  <script src="./play/game.js?v=04fb1a926b18"></script>
+  <script src="./play/game.js?v=ab376a4a380b"></script>
 </body>
 </html>

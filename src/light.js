@@ -138,7 +138,9 @@ export function reflectionProbe(renderer,scene,road,small,floatType,field,weathe
     uniforms.probeCenter.value=current.center
     uniforms.oldSky.value=previous.target.texture
     uniforms.oldCenter.value=previous.center
-    uniforms.skyMix.value=queue.mix
+    // Zero slope when a staged cubemap replaces an old one. This keeps
+    // a bright canopy from pulsing on the curved glass during a slide.
+    uniforms.skyMix.value=.5-.5*Math.cos(Math.PI*queue.mix)
   }
   // The captures cannot recurse through the road reflector. Draw the same
   // ribbon with its diffuse and distant solar visibility buffers instead.

@@ -106,7 +106,7 @@ function inspect(scene,renderer){
     }
   })
 }
-let step,rt=null,renders=0,prints=0,velocityPasses=0,previousFrame=null,temporalReads=0,filters=new Set(),iris=0
+let step,rt=null,renders=0,prints=0,velocityPasses=0,previousFrame=null,temporalReads=0,wetReads=0,filters=new Set(),iris=0
 class Renderer{
   debug={checkShaderErrors:false}
   info={render:{calls:0,triangles:0},autoReset:true,reset(){}}
@@ -136,15 +136,16 @@ class Renderer{
     }
     if(mat?.name==='Temporal resolve'){
       const u=mat.uniforms
-      assert.equal(mobile,false)
-      assert.equal(rt.texture.type,T.HalfFloatType)
+      if(mobile)assert.equal(u.wetOnly.value,true)
+      assert.equal(rt.texture.type,mobile?T.UnsignedByteType:T.HalfFloatType)
       assert.equal(rt.texture.generateMipmaps,true)
       assert.equal(u.rawColor.value.generateMipmaps,false)
       assert.notEqual(u.rawColor.value,rt.texture)
       assert.notEqual(u.lastColor.value,rt.texture)
       if(u.validHistory.value){
         assert.equal(u.lastColor.value,previousFrame)
-        temporalReads++
+        if(u.wetOnly.value)wetReads++
+        else temporalReads++
       }else assert.equal(u.lastColor.value,null)
       previousFrame=rt.texture
     }
@@ -212,15 +213,23 @@ if(demo){
   assert.equal(elems.weather.textContent,cinema?'Золотой час':'Синие сумерки')
   const directed=cinema&&!reduced
   assert.equal(elems.hud.classList.contains('tour'),directed)
-  assert.equal(iris>0,directed&&!mobile)
+  // The bridge opener holds the GT and the far quay in focus together.
+  assert.equal(iris,0)
   simulate(120)
   const speed=+elems.speed.textContent
   assert.ok(speed>50)
   press('KeyB');simulate(3);press('KeyB',false)
   assert.equal(iris,0)
   simulate(2)
-  assert.equal(iris>0,directed&&!mobile)
+  assert.equal(iris,0)
   if(directed){
+    // The quay shot after the first drift has a shallow focus pull.
+    simulate(302)
+    assert.equal(iris>0,!mobile)
+    press('KeyB');simulate(2);press('KeyB',false)
+    assert.equal(iris,0)
+    simulate(2)
+    assert.equal(iris>0,!mobile)
     press('KeyF');simulate(2)
     assert.equal(elems.studio.hidden,false)
     press('KeyF');simulate(2)
@@ -259,6 +268,7 @@ assert.equal(storage.leviathan,true)
 assert.equal(elems.harbourLabel.textContent,'Вкл')
 assert.equal(elems.aliasLabel.textContent,'Авто · FXAA')
 assert.equal(temporalReads,0)
+assert.ok(wetReads>0)
 if(!mobile){
   press('Escape')
   buttons.alias({currentTarget:elems.alias})

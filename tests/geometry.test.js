@@ -7,8 +7,10 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {installDetail} from '../src/lod.js'
 import {installVehicleLight} from '../src/vehicle-light.js'
-import {axle} from '../src/rolling.js'
-import {tuneCar} from '../src/trueno.js'
+import {body as envelope,axle,cockpitFrame} from '../src/gt500.js'
+import {glassPoint,wipe} from '../src/cockpit.js'
+import {pane} from '../tools/supra/profile.mjs'
+import {tuneCar} from '../src/supra.js'
 import {Chase} from '../src/camera.js'
 import {CarDynamics} from '../src/dynamics.js'
 import {addDepot} from '../src/depot.js'
@@ -23,13 +25,43 @@ globalThis.createImageBitmap=async()=>({width:1,height:1})
 globalThis.document={createElement:()=>createCanvas(1,1)}
 globalThis.matchMedia=()=>({matches:false})
 const load=name=>Uint8Array.from(readFileSync(new URL('../public/assets/'+name,import.meta.url))).buffer
-const model=async()=> (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(load('trueno.glb'),'')).scene
+const model=async()=> (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(load('supra.glb'),'')).scene
 const track=new Circuit()
 
+test('GT body dimensions, track and wheelbase match the driving envelope in metres',async()=>{
+  const car=await model()
+  car.updateMatrixWorld(true)
+  const size=new T.Box3().setFromObject(car,true).getSize(new T.Vector3())
+  const shell=new T.Box3().setFromObject(car.getObjectByName('CarBody_Primary_0'),true)
+  assert.ok(Math.abs(size.z-envelope.length)<.001)
+  assert.ok(Math.abs(size.y-envelope.height)<.001)
+  assert.ok(Math.abs(shell.max.x-shell.min.x-envelope.width)<.001)
+  for(const side of ['L','R']){
+    const centre=e=>car.getObjectByName(e+side+'_Wheel').getWorldPosition(new T.Vector3())
+    assert.ok(Math.abs(centre('R').distanceTo(centre('F'))-envelope.wheelbase)<.001)
+    assert.ok(Math.abs(Math.abs(centre('F').x)-axle.halfTrack)<.001)
+    assert.ok(Math.abs(centre('F').y-axle.radius)<.001)
+  }
+})
+
+test('wiper contact follows the curved windshield to within two millimetres',()=>{
+  const fit=new T.Vector3(),point=new T.Vector3()
+  for(let i=0;i<=50;i++)for(let j=0;j<=40;j++){
+    const p=pane(false,1.904*i/50-.952,.041+.911*j/40)
+    const s=.5*(p.y-.675)+Math.sqrt(.75)*(p.z+.893)
+    assert.ok(glassPoint(fit,p.x,s).distanceTo(p)<.002)
+  }
+  for(const [x,s] of wipe.axes)for(let i=0;i<=60;i++){
+    const angle=wipe.low+wipe.range*i/60
+    glassPoint(point,x-wipe.end*Math.cos(angle),s+wipe.end*Math.sin(angle))
+    assert.ok(point.y>.69&&point.y<1.06&&Math.abs(point.x)<.68)
+  }
+})
+
 test('local visibility fits the Toyota, rotates with the rims and is shared across detail levels',async t=>{
-  const car=await model(),data=load('trueno-light.bin')
+  const car=await model(),data=load('supra-light.bin')
   assert.throws(()=>installVehicleLight(car,data.slice(0,-4)),/Toyota/)
-  assert.throws(()=>installVehicleLight(car,load('trueno-lod.bin')),/Toyota/)
+  assert.throws(()=>installVehicleLight(car,load('supra-lod.bin')),/Toyota/)
   const paint=car.getObjectByName('CarBody_Primary_0')
   assert.ok(!paint.geometry.hasAttribute('visibilityCone'),'partial map installed')
   installVehicleLight(car,data)
@@ -56,10 +88,10 @@ test('local visibility fits the Toyota, rotates with the rims and is shared acro
   assert.ok(means.CarBody_Primary_0>means.Interior_Interior_0+.2)
   for(const id of ['FL','FR','RL','RR']){
     const a=means[id+'_Wheel_TireMaterial_0'],b=means[id+'_Wheel_RimMaterial_0']
-    assert.ok(a>.8&&b>.2&&a>b+.25,'occlusion of spokes relative to tyre')
+    assert.ok(a>.68&&b>.16&&a>b+.45,'occlusion of spokes relative to tyre')
   }
   const partner=car.clone(true)
-  const simple=installDetail(car,load('trueno-lod.bin'),new T.Camera())
+  const simple=installDetail(car,load('supra-lod.bin'),new T.Camera())
   simple(true)
   assert.equal(paint.geometry.attributes.visibilityCone,
     partner.getObjectByName(paint.name).geometry.attributes.visibilityCone)
@@ -92,7 +124,7 @@ test('local visibility fits the Toyota, rotates with the rims and is shared acro
 test('secondary passes share vertex buffers, change index lists and restore full detail',async t=>{
   const car=await model()
   const main=new T.Camera(),probe=new T.Camera()
-  const quality=installDetail(car,load('trueno-lod.bin'),main)
+  const quality=installDetail(car,load('supra-lod.bin'),main)
   const count=(camera,shadow=false)=>{
     let n=0
     car.traverse(o=>{
@@ -108,7 +140,7 @@ test('secondary passes share vertex buffers, change index lists and restore full
     return n
   }
   const all=count(main),reflection=count(probe)
-  assert.equal(all,378332)
+  assert.equal(all,468072)
   assert.ok(reflection<all*.25&&reflection>all*.12)
   assert.equal(count(main,true),reflection)
   assert.equal(count(main),all)
@@ -128,9 +160,11 @@ test('cockpit speed readout clears the steering rim and gloves over the steering
   const objects=[]
   toy.rig.traverse(o=>{
     if(!o.isMesh)return
-    if(o.material.name==='Fluorescent digital cluster')display=o
-    if(['Fluorescent digital cluster','Stitched driving gloves','SteeringWheel','Centre marker'].includes(o.material.name))
+    if(o.material.name==='GT telemetry')display=o
+    if(!o.material.transparent){
+      o.geometry.computeBoundingBox()
       objects.push(o)
+    }
   })
   for(const turn of [0,.17,-.17,.32,.62,-.32,-.62]){
     car.steerAngle=turn;car.slip=-.8*turn
@@ -139,7 +173,8 @@ test('cockpit speed readout clears the steering rim and gloves over the steering
     camera.updateMatrixWorld()
     scene.updateMatrixWorld(true)
     for(let i=0;i<11;i++)for(let j=0;j<6;j++){
-      target.set(-.035+(i+.5)/11*.071,-.021+.044*(j+.5)/6,0).applyMatrix4(display.matrixWorld)
+      target.set(-.042+(i+.5)/11*.084,-.029+.041*(j+.5)/6,0).applyMatrix4(display.matrixWorld)
+      ray.far=camera.position.distanceTo(target)+.001
       ray.set(camera.position,dir.copy(target).sub(camera.position).normalize())
       const hit=ray.intersectObjects(objects,false)[0]
       assert.ok(hit?.object===display,'obstruction at '+turn+' / '+(hit?.object?.material.name||'missing target'))
@@ -207,7 +242,7 @@ test('building and shed geometry clears the deck, distant props are culled and r
 })
 
 import {rearMirror} from '../src/mirror.js'
-test('all 91 points on the live rear view sit in front of the factory glass and rim',async()=>{
+test('all 91 points on the live rear view clear the mirror housing and cage',async()=>{
   const car=new CarDynamics(),scene=new T.Scene()
   const toy=tuneCar(scene,await model(),new T.CubeTexture())
   const camera=new T.PerspectiveCamera(45,16/9,.065,1220)
@@ -252,24 +287,35 @@ test('the six exterior panes use continuous fitted normals, with no inward dupli
   assert.match(glass.material.fragmentShader,/#ifdef FLIP_SIDED[^]*?return;[^]*?#endif[^]*?vec3 shine=localReflection/)
   assert.equal(glass.material.depthWrite,false)
   const g=glass.geometry
-  assert.equal(g.userData.exteriorPanes,6)
-  const normals=g.attributes.normal,outer=g.attributes.outerPane
-  const a=new T.Vector3(),b=new T.Vector3()
-  let count=0,worst=0
+  const normals=g.attributes.normal,positions=g.attributes.position
+  // Each polygon should face the exterior. Test the actual indexed mesh
+  // for separate connected panes rather than relying on an authored count.
+  const groups=Array.from({length:positions.count},(_,i)=>i)
+  const group=i=>groups[i]===i?i:groups[i]=group(groups[i])
+  const a=new T.Vector3(),b=new T.Vector3(),face=new T.Vector3()
+  const corners=[a.clone(),b.clone(),a.clone()]
+  let worst=0,minDot=1,maxError=0
   for(let j=0;j<g.index.count;j+=3){
-    const ids=[0,1,2].map(k=>g.index.getX(j+k))
-    const mask=ids.map(i=>outer.getX(i))
-    assert.equal(Math.min(...mask),Math.max(...mask))
-    if(!mask[0])continue
+    const ids=corners.map((p,k)=>{
+      const id=g.index.getX(j+k)
+      p.fromBufferAttribute(positions,id)
+      return id
+    })
+    T.Triangle.getNormal(...corners,face)
     for(let k=0;k<3;k++){
-      a.fromBufferAttribute(normals,ids[k])
-      b.fromBufferAttribute(normals,ids[(k+1)%3])
-      assert.ok(Math.abs(a.length()-1)<1e-5)
+      const i=ids[k],next=ids[(k+1)%3]
+      groups[group(i)]=group(next)
+      a.fromBufferAttribute(normals,i)
+      b.fromBufferAttribute(normals,next)
+      maxError=Math.max(maxError,Math.abs(a.length()-1))
+      minDot=Math.min(minDot,a.dot(face))
       worst=Math.max(worst,a.angleTo(b))
     }
-    count++
   }
-  assert.ok(count>50)
+  const connected=new Set(groups.map((_,i)=>group(i))).size
+  assert.equal(connected,6)
+  assert.ok(g.index.count/3>8500)
+  assert.ok(maxError<.0002&&minDot>.998)
   assert.ok(worst<.08,'largest pane-normal deviation '+worst)
   const driver=toy.rig.getObjectByName('Pilot')
   const car=new CarDynamics()
@@ -279,8 +325,8 @@ test('the six exterior panes use continuous fitted normals, with no inward dupli
   const helmet=toy.rig.getObjectByName('Full-face helmet')
   helmet.updateWorldMatrix(true,false)
   const head=new T.Box3().setFromObject(helmet,true)
-  assert.ok(head.max.y<1.23&&head.min.y>.88)
-  assert.ok(head.containsPoint(new T.Vector3(.3668,1.07,.275)))
+  assert.ok(head.max.y<1.095&&head.min.y>.75)
+  assert.ok(head.containsPoint(new T.Vector3(...cockpitFrame.eye)))
   toy.update(car,{handbrake:0,brake:0},1/60,true)
   assert.equal(driver.visible,false)
   assert.equal(glass.material.visible,false)

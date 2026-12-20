@@ -19,7 +19,7 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--aqua);outline-offse
 #run,#tools,#map,#meter,#combo,#keys,#notice{position:absolute}
 #run{top:calc(var(--pad) + env(safe-area-inset-top));left:var(--pad)}
 .brand{display:flex;align-items:center;font:italic 800 24px/.88 Barlow,Arial,sans-serif;letter-spacing:-.04em}
-.brand span{color:var(--hot);margin-left:.09em}
+.brand span{color:var(--hot);margin-left:.2em}
 .brand i{display:inline-block;transform:skewX(-21deg);height:.77em;width:.46em;background:var(--hot);box-shadow:-.22em 0 0 -.0625em #fff;margin:0 .3em 0 .28em;border-left:.08em solid #ffffff4d}
 .scoreline{margin-top:13px;display:flex;gap:10px;align-items:baseline;font:italic 700 49px/1 "Barlow Condensed",sans-serif}
 .scoreline b{font-weight:700}

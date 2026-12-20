@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {PerspectiveCamera,Vector3} from 'three'
+import {body,axle} from '../src/gt500.js'
 import {Circuit} from '../src/track.js'
 import {TourCamera} from '../src/tour.js'
 import {drive} from '../tools/cinema/driver.mjs'
@@ -9,10 +10,11 @@ const track=new Circuit()
 // Bumper corners, side mirrors, roof and contact patches in chassis space.
 const hull=[]
 for(const side of [-1,1]){
-  for(const [z,x] of [[-2.08,.68],[2.09,.73],[1.41,.836],[-1.51,.86],[0,1.01]])
-    for(const y of [.14,.91])hull.push([x*side,y,z])
-  for(const z of [-.47,.97])hull.push([.63*side,1.35,z])
-  for(const z of [-1.22,1.16])hull.push([.75*side,-.016,z])
+  for(const [z,x,y] of [[-body.halfLength,0,.067],[-2.23,.971,.107],
+    [2.32,.721,.721],[2.45,.944,1.149],[2.43,.46,.064],[body.halfLength,.111,.233],
+    [-.432,1.128,.837],[.869,.898,.699],[.351,.298,body.height],
+    [-1.39,.791,.769],[1.38,.833,.836],[1.79,.966,.31]])hull.push([x*side,y,z])
+  for(const z of [axle.front,axle.rear])hull.push([axle.halfTrack*side,-.016,z])
 }
 
 for(const wet of [0,1])test('live tour keeps the driving line clear at every cut, rain '+wet,()=>{

@@ -8,18 +8,20 @@ import {picture} from './picture.mjs'
 
 const arg=(k,f)=>process.argv.find(s=>s.startsWith('--'+k+'='))?.split('=')[1]??f
 const draft=process.argv.includes('--draft')
-const time=+arg('time',15.29),fps=60,lead=36,scale=draft?1:3
+const time=+arg('time',5.272),fps=60,lead=36,scale=draft?1:3
 const w=1200*scale,h=630*scale
-const director=picture('feature',(k,f)=>k==='start'?time-lead/fps:f,fps)
-const project=director.place
-director.place=function(camera,car,track){
-  project.call(this,camera,car,track)
-  const radius=+arg('radius',.718),sx=+arg('sx',.044),sy=+arg('sy',-.086)
-  camera.position.x=car.x+(camera.position.x-car.x)*radius
-  camera.position.y+=+arg('lift',.028)
-  camera.position.z=car.z+(camera.position.z-car.z)*radius
+const director=picture('lap',(k,f)=>k==='start'?time-lead/fps:k==='climate'?+arg('climate',0):f,fps)
+director.scripted=true
+director.place=function(camera,car){
+  const yaw=+arg('yaw',.881),r=+arg('radius',5.10),y=+arg('height',.926)
+  const sx=+arg('sx',-.017),sy=+arg('sy',-.146)
+  camera.position.set(car.x+Math.sin(yaw)*r,y,car.z+Math.cos(yaw)*r)
+  camera.lookAt(car.x,+arg('aim',.86),car.z)
+  camera.rotateZ(+arg('roll',.014))
+  camera.fov=+arg('lens',52.8)
+  camera.near=.24
   camera.setViewOffset(w,h,sx*w,sy*h,w,h)
-  this.shutter=.34
+  this.shutter=+arg('shutter',.14)
 }
 const {gl,step}=await offscreen(w,h,director,arg)
 const bytes=Buffer.alloc(w*h*4)
@@ -40,13 +42,14 @@ ctx.drawImage(photo,0,0,1200,630)
 // centre crop so that compact link cards work without the corner wordmark.
 if(!GlobalFonts.registerFromPath('node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-700-italic.woff2','Bayside'))
   throw Error('Install the title font with npm ci')
-const vignette=ctx.createLinearGradient(0,620,240,310)
+const top=arg('title','top')==='top'
+const vignette=ctx.createLinearGradient(0,top?0:620,240,top?270:310)
 vignette.addColorStop(0,'rgba(3,8,18,.77)')
 vignette.addColorStop(1,'rgba(3,8,18,0)')
 ctx.fillStyle=vignette
 ctx.fillRect(0,0,1200,630)
 ctx.font='italic 700 80px Bayside'
-ctx.translate(44,584)
+ctx.translate(44,top?103:584)
 ctx.save()
 ctx.transform(1,0,-.21,1,0,0)
 ctx.fillStyle='#fff'
@@ -57,14 +60,14 @@ ctx.restore()
 ctx.fillStyle='#fffaf1'
 ctx.fillText('BAYSIDE',48,0)
 ctx.fillStyle='#ff5826'
-ctx.fillText('86',51+ctx.measureText('BAYSIDE').width,0)
-const output=draft?'.cache/cinema/poster.jpg':'public/bayside-86.jpg'
+ctx.fillText('GT',63+ctx.measureText('BAYSIDE').width,0)
+const output=draft?'.cache/cinema/poster.jpg':'public/bayside-gt.jpg'
 const jpg=result.toBuffer('image/jpeg',94)
 writeFileSync(output,jpg)
 if(!draft){
   // Tell link crawlers when the artwork changes while keeping old links valid.
   const version=createHash('sha256').update(jpg).digest('hex').slice(0,12)
   const html=readFileSync('web/index.html','utf8')
-  writeFileSync('web/index.html',html.replace(/bayside-86\.jpg(?:\?v=[\da-f]+)?/g,'bayside-86.jpg?v='+version))
+  writeFileSync('web/index.html',html.replace(/bayside-gt\.jpg(?:\?v=[\da-f]+)?/g,'bayside-gt.jpg?v='+version))
 }
 console.log(output,jpg.length)

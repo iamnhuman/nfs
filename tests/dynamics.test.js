@@ -51,6 +51,31 @@ test('accelerates down -Z, shifts and can reset onto another heading', () => {
   assert.equal(car.gear, 1)
 })
 
+test('the GT500 runs through six gears, with one short exhaust pulse per upshift',()=>{
+  for(const rain of [0,1]){
+    const car=new CarDynamics()
+    const changes=[car.gear]
+    for(let tick=0;tick<40*120;tick++){
+      const before=car.overrun
+      car.step(1/120,gas,rain)
+      if(car.gear!==changes.at(-1)){
+        changes.push(car.gear)
+        assert.equal(car.overrun,1)
+      }else assert.ok(car.overrun<=before)
+      assert.ok(car.rpm>=1320&&car.rpm<=7800)
+    }
+    assert.deepEqual(changes,[1,2,3,4,5,6])
+    assert.equal(car.overrun,0)
+    assert.ok(car.speed>67)
+    run(car,.5,nitro)
+    assert.ok(car.jet>.99)
+    run(car,.5,gas)
+    assert.ok(car.jet<.001)
+    car.reset(0,0,0)
+    assert.deepEqual([car.gear,car.pulse,car.jet,car.overrun],[1,0,0,0])
+  }
+})
+
 test('a small correction stays planted, full lock sustains a controllable slide', () => {
   const car = new CarDynamics()
   run(car, 4, gas)

@@ -5,8 +5,8 @@ import {confineCamera} from './camera.js'
 // rate and does not integrate vehicle dynamics, contacts or the score twice.
 const duration=12, capacity=4096
 const continuous=['x','z','heading','vx','vz','speed','rpm','yawRate','slip','drift','accel',
-  'lateralAccel','steerAngle','wheelSpin','boost','frontRotation','rearRotation','pitch','roll']
-const discrete=['gear','boosting','flare']
+  'lateralAccel','steerAngle','wheelSpin','boost','jet','overrun','pulse','frontRotation','rearRotation','pitch','roll']
+const discrete=['gear','boosting']
 const pedals=['throttle','brake','steer','handbrake','boost']
 const rates=[.5,.25,1]
 const views=['Смена планов','У трассы','Проводка','Перед машиной']

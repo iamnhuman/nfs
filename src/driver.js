@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {cockpitFrame} from './gt500.js'
 import {pt} from './structure.js'
 
 // Loft a closed padded leather section along a spline. Each station has its
@@ -109,7 +110,7 @@ export function driverArms(wheel,suspension){
     const wrist=pt(.204,-.056,.12)
     const forearm=new T.Mesh(arms,fabric)
     suspension.add(forearm)
-    links.push({glove,forearm,wrist,elbow:pt(.367+side*.232,.523,.136)})
+    links.push({glove,forearm,wrist,elbow:pt(...cockpitFrame.eye).add(pt(side*.232,-.547,-.139))})
   }
   const temp=new T.Vector3()
   return active=>{
@@ -223,7 +224,7 @@ function fullFace(){
 export function pilot(suspension){
   const racer=new T.Group()
   racer.name='Pilot'
-  racer.position.x=.3668
+  racer.position.fromArray(cockpitFrame.eye).sub(pt(0,1.07,.275))
   const textile=new T.MeshStandardMaterial({name:'Harness and suit',vertexColors:true,side:T.DoubleSide,roughness:.87})
   const coating=new T.MeshStandardMaterial({name:'Enamel and visor',vertexColors:true,roughness:.24,metalness:.14,envMapIntensity:.41})
   coating.onBeforeCompile=shader=>{

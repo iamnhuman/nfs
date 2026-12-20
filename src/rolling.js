@@ -1,6 +1,7 @@
-// Match the AE86's wheel pivots in metres. The front axle is free rolling.
-// The rear axle can be driven faster than the road or locked independently.
-export const axle={halfTrack:.7095,height:.31114,front:-1.22539,rear:1.1637,radius:.311}
+import {axle} from './gt500.js'
+export {axle}
+
+// The front pair rolls freely while the driven rear axle can spin or lock.
 // S selects reverse at low speed. Share one signal between the lamp lenses,
 // the wet surface and the volume, including in tandem and on replay.
 export function stopLamp(car,input){
@@ -13,9 +14,9 @@ export function frontRate(car){
 
 export function wheelExposure(out,car,seconds){
   if(!car||seconds<=0)return out.set(1,0,0,0)
-  // A full period of these eight spokes gives a uniform disk. Sampling
+  // A full period of these ten spokes gives a uniform disk. Sampling
   // beyond that would just reintroduce repeated images at high revs.
-  const cap=Math.PI/4
+  const cap=2*Math.PI/axle.spokes
   const sweep=rate=>Math.min(cap,Math.max(-cap,rate*seconds))
   return out.set(Math.cos(car.steerAngle),Math.sin(car.steerAngle),sweep(frontRate(car)),sweep(car.wheelSpin))
 }
@@ -41,7 +42,8 @@ export const rollingShutter=/* glsl */`
     float lateral=dot(wheel,axleDir);
     vec2 radial=vec2(p.y-${axle.height},dot(wheel,longitudinal));
     float radius=length(radial);
-    if(abs(lateral)>.135||radius>.312||radius<.016)return false;
+    float halfWidth=front?${axle.frontWidth*.5}:${axle.rearWidth*.5};
+    if(abs(lateral)>halfWidth+.006||radius>${axle.radius}+.003||radius<.016)return false;
     // Through a gap in the spokes the depth belongs to the stationary brake
     // disc, or even the inside of the barrel. Move those samples along their
     // view ray to the face of the spokes before spinning them. This prevents
@@ -49,12 +51,12 @@ export const rollingShutter=/* glsl */`
     vec3 viewRay=p-opticOrigin;
     float faceCos=dot(viewRay.xz,axleDir);
     float tilt=smoothstep(.32,.68,abs(faceCos)/max(.01,length(viewRay)));
-    float dish=mix(-.008,.03,smoothstep(.038,.138,radius));
+    float dish=mix(.04,halfWidth-.016,smoothstep(.051,.221,radius));
     float faceStep=(side*dish-lateral)*sign(faceCos)/max(.015,abs(faceCos));
-    faceStep*=tilt*(1.-smoothstep(.158,.208,radius));
+    faceStep*=tilt*(1.-smoothstep(.18,.232,radius));
     radial+=vec2(viewRay.y,dot(viewRay.xz,longitudinal))*faceStep;
     z*=1.+faceStep;
-    float mask=(1.-smoothstep(.287,.312,radius))*(1.-smoothstep(.117,.135,abs(lateral)));
+    float mask=(1.-smoothstep(.332,.353,radius))*(1.-smoothstep(halfWidth-.011,halfWidth+.006,abs(lateral)));
     mask*=smoothstep(.026,.093,abs(sweep))*smoothstep(.016,.05,radius);
     if(mask<.004)return false;
     const int segments=16;

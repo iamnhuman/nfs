@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {angleDiff,clamp} from './track.js'
+import {cockpitFrame} from './gt500.js'
+import {farTower,angleDiff,clamp} from './track.js'
 
 // Keep the viewing ray on the road side of posts and warehouse walls. If
 // a side-on orbit would push the eye into the car, gain clearance vertically.
@@ -40,7 +41,7 @@ export class Chase {
     canvas.addEventListener('lostpointercapture',()=>{this.drag=null})
   }
   reset(){
-    this.yaw=this.orbit=this.height=this.shake=this.nitro=0
+    this.yaw=this.orbit=this.height=this.shake=this.nitro=this.assist=0
     this.preview=1
   }
   change(){
@@ -65,7 +66,9 @@ export class Chase {
     this.shake*=Math.exp(-dt*9)
     this.nitro=T.MathUtils.damp(this.nitro,car.boosting?1:0,7,dt)
     const s=this.preview, shake=this.reduced?0:this.shake
-    const orbit=this.orbit-s*(.412+(this.reduced?0:.061*Math.sin(t*.21)))
+    // The bridge opens to the left. Frame the raised claw between the stay
+    // cables while the GT is parked, then settle directly into the chase.
+    const orbit=this.orbit+s*(.226+(this.reduced?0:.042*Math.sin(t*.21)))
     const speed=clamp(car.speed/54,0,1)
     const h=lookBack?car.heading+Math.PI:this.yaw+orbit
     const cameraShake=shake*Math.sin(102*t)
@@ -75,7 +78,8 @@ export class Chase {
     c.near=this.inside?.055:dash?.155:.42
     if(this.inside){
       const head=this.reduced?0:clamp(car.lateralAccel*.00066,-.013,.013)
-      c.position.set(.3668+head,1.07+cameraShake*.021,.275+clamp(car.accel*.0014,-.03,.018))
+      const [x,y,z]=cockpitFrame.eye
+      c.position.set(x+head,y+cameraShake*.021,z+clamp(car.accel*.0014,-.03,.018))
         .applyMatrix4(cabinPose)
       c.quaternion.setFromRotationMatrix(cabinPose)
       c.rotateY(-car.slip*.38)
@@ -83,7 +87,7 @@ export class Chase {
       c.fov=67.5+vertical*.85+speedFov*.47
     }else if(dash){
       const sin=Math.sin(car.heading),cos=Math.cos(car.heading)
-      c.position.set(car.x-sin*.77,1.116+cameraShake*.033,car.z-cos*.77)
+      c.position.set(car.x-sin*.887,.973+cameraShake*.033,car.z-cos*.887)
       c.lookAt(car.x-sin*14,.52,car.z-cos*14)
       c.fov=67+vertical+speedFov
     }else{
@@ -95,13 +99,28 @@ export class Chase {
       confineCamera(this.track,pos,car)
       const behind=lookBack?-1:1
       const ahead=(1-s)*behind*(far?2:1.27)
-      const bridge=lookBack?0:horizon*(1-s)*(1-T.MathUtils.smoothstep(Math.abs(orbit),.25,1.2))
+      const bridge=lookBack?0:horizon*(1-.71*s)*(1-T.MathUtils.smoothstep(Math.abs(orbit),.25,1.2))
       // In a narrow portrait crop keep the far shoulder and second strike
       // in view. A deliberate orbit still wins over this automatic framing.
-      const center=-s*Math.sin(orbit)*.78-.33*clamp((1-a)*1.86,0,1)*bridge
-      c.lookAt(car.x-ahead*Math.sin(target)+center*Math.cos(h),.87+.13*s+bridge*(far?1.26:.72),
-        car.z-ahead*Math.cos(target)-center*Math.sin(h))
-      c.fov=(far?56:49)-s*7+vertical+speedFov+4.1*bridge
+      const center=-s*Math.sin(orbit)*.53-(.45*clamp((1.22-a)*1.86,0,1)+.13)*bridge
+      const aimX=car.x-ahead*Math.sin(target)+center*Math.cos(h)
+      const aimZ=car.z-ahead*Math.cos(target)-center*Math.sin(h)
+      c.lookAt(aimX,.87+.13*s+bridge*(far?1.26:.72),aimZ)
+      c.fov=(far?56:49)-s*2.8+vertical+speedFov+4.1*bridge
+      // On a phone the outside rail can stop the camera following the
+      // corner. Share the lost angle between the lens and a small pan,
+      // with no assistance once the driver looks away from the road.
+      if(bridge>0&&a<.86){
+        const bearing=Math.atan2(pos.x-farTower.x,pos.z-farTower.z)
+        const error=angleDiff(bearing,Math.atan2(pos.x-aimX,pos.z-aimZ))
+        const half=Math.atan(a*Math.tan(c.fov*Math.PI/360))
+        const weight=(1-T.MathUtils.smoothstep(a,.49,.86))*T.MathUtils.smoothstep(bridge,1.24,1.74)*
+          (1-T.MathUtils.smoothstep(error,.69,1.12))
+        const offset=weight*clamp(error-.78*half,0,.086)
+        this.assist=T.MathUtils.damp(this.assist,offset,9,dt)
+        c.rotateY(this.assist)
+        c.fov+=this.assist*123
+      }else this.assist=0
     }
     if(!this.reduced)c.rotateZ(clamp(-car.lateralAccel*.00145,-.037,.037)+cameraShake*.018)
     c.updateProjectionMatrix()

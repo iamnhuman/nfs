@@ -7,10 +7,10 @@ const {w,h,fps,mode,poses}=JSON.parse(readFileSync(base+'.json','utf8'))
 const film=mode==='feature'
 if(statSync(base+'.f32').size!==Math.round(48000*poses.length/fps)*8)
   throw Error('Audio does not match the frame clock. Rerun sound.mjs for this reel.')
-const out=film?'Bayside-86':'Bayside-86-Lap'
-const title=film?'Bayside 86 / Undertow':'Bayside 86 / One Lap'
-const credit='Toyota AE86 Sprinter Trueno Zenki by Martin Trafas, https://sketchfab.com/3d-models/toyota-ae86-sprinter-trueno-zenki-a5737bf3cc9b4179a6e5ebe173ff70d9 (https://creativecommons.org/licenses/by/4.0/). Adapted paint, lighting, cockpit, wheels and glass. See credits.txt.'
-const metadata=['-metadata','title='+title,'-metadata','artist=Bayside 86','-metadata','comment='+credit,
+const out=film?'Bayside-GT':'Bayside-GT-Lap'
+const title=film?'Bayside GT / Undertow':'Bayside GT / One Lap'
+const credit='Bayside GT. Custom GR Supra GT500, port and lighting. See credits.txt.'
+const metadata=['-metadata','title='+title,'-metadata','artist=Bayside GT','-metadata','comment='+credit,
   '-metadata','description=Original driving scene rendered from the game. '+credit,'-metadata:s:a:0','language=und',
   '-metadata:s:a:0','handler_name='+(film?'Original stereo mix':'Engine and ambience')]
 mkdirSync('media',{recursive:true})

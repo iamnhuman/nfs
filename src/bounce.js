@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {body,lights as optics} from './gt500.js'
 import {HALF_WIDTH} from './track.js'
 import {hallWeight} from './depot.js'
 
@@ -42,8 +43,8 @@ function hull(car,list){
   const x=car.x,z=car.z,s=Math.sin(car.heading),c=Math.cos(car.heading)
   const at=(u,v)=>({x:x+c*u+s*v,z:z-s*u+c*v})
   for(const k of [-1,1]){
-    list.push(edge(at(.838*k,-2.03),at(.838*k,2.03),c*k,-s*k,.15,.963,4))
-    list.push(edge(at(-.838,2.03*k),at(.838,2.03*k),s*k,c*k,.15,.93,4))
+    list.push(edge(at(body.halfWidth*k,-body.halfLength),at(body.halfWidth*k,body.halfLength),c*k,-s*k,.15,.963,4))
+    list.push(edge(at(-body.halfWidth,body.halfLength*k),at(body.halfWidth,body.halfLength*k),s*k,c*k,.15,.93,4))
   }
 }
 
@@ -114,10 +115,11 @@ export class HeadlampBounce{
     const c=Math.cos(car.heading),s=Math.sin(car.heading)
     const intensity=headlampIntensity({night:weather.night,shelter:hallWeight(car.x,car.z)})
     for(const side of [-1,1]){
-      const x=car.x+.515*side*c-2.014*s,z=car.z-.515*side*s-2.014*c
+      const [lateral,height,front]=optics.front
+      const x=car.x+lateral*side*c+front*s,z=car.z-lateral*side*s+front*c
       for(const ray of rays){
-        const u=ray.u+side*.0318,dx=-s+c*u,dz=-c-s*u,dy=ray.v-.0598
-        let t=dy<-.001?-.697/dy:30
+        const u=ray.u+side*.0318,dx=-s+c*u,dz=-c-s*u,dy=ray.v-.0528
+        let t=dy<-.001?-height/dy:30
         let hit=null
         if(t>30)t=30
         for(let j=0;j<edges.length;j++){
@@ -129,7 +131,7 @@ export class HeadlampBounce{
           if(d<.015||d>=t)continue
           const f=(a*dz-b*dx)/cross
           if(f<0||f>1)continue
-          const y=.697+d*dy
+          const y=height+d*dy
           if(y<e.low||y>e.high)continue
           if(dx*e.normalX+dz*e.normalZ>=0)continue
           t=d;hit=e
@@ -139,7 +141,7 @@ export class HeadlampBounce{
         // Three's artistic direct falloff is d^-1.77, integrated here
         // against the footprint area that grows with d^2.
         const flux=ray.flux*intensity*dist**.23*(1-(dist/54)**4)**2
-        const y=.697+t*dy
+        const y=height+t*dy
         if(hit)patches[index+hit.kind].add(flux,x+t*dx,y,z+t*dz,hit.normalX,0,hit.normalZ)
         else {
           const far=T.MathUtils.smoothstep(dist,5,9)

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {CarDynamics} from '../src/dynamics.js'
-import {Circuit,angleDiff,clamp,HALF_WIDTH} from '../src/track.js'
+import {Circuit,angleDiff,clamp,GRID,HALF_WIDTH} from '../src/track.js'
 import {Run} from '../src/run.js'
 import {makeRoad} from '../src/road.js'
 import * as T from 'three'
@@ -71,11 +71,24 @@ test('chained drifts score, multiplier builds, hard collisions break a chain',()
   assert.equal(run.record,264)
 })
 
+test('the bridge line times one full circuit through the depot, including a false start in reverse',()=>{
+  const run=new Run(track.length)
+  const car={drift:0,speed:12}
+  const advance=distance=>run.update(car,track.raceDistance(GRID+distance),dt,0)
+  for(const distance of [0,-12,-.1,.1,14,575,1220,track.length-GRID-1,track.length-GRID+1,track.length-.05]){
+    assert.equal(advance(distance).lapTime,undefined)
+    assert.ok(Math.abs(distance-run.progress)<.00001)
+  }
+  assert.ok(advance(track.length+.03).lapTime>0)
+  assert.equal(run.lap,2)
+  assert.equal(track.raceDistance(0),track.length-GRID)
+})
+
 // Exercise every bend using the same input and fixed timestep as the game.
 function lap(guide){
   const car=new CarDynamics(), run=new Run(track.length)
-  const start=track.at(0)
-  car.reset(start.x,start.z,0)
+  const start=track.at(GRID)
+  car.reset(start.x,start.z,start.heading)
   let hits=0, maxOffset=0
   for(let i=0;i<120*140;i++){
     const p=track.nearest(car.x,car.z)
@@ -89,7 +102,7 @@ function lap(guide){
     const impact=track.contain(car,after)
     if(impact>2)hits++
     maxOffset=Math.max(maxOffset,after.distance)
-    const event=run.update(car,after.m,dt,impact)
+    const event=run.update(car,track.raceDistance(after.m),dt,impact)
     if(event.lapTime)return {time:event.lapTime,score:run.total,hits,maxOffset}
   }
   assert.fail('Could not finish simulated lap')

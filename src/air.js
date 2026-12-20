@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {lights} from './gt500.js'
 import {AIR,LIGHT} from './bake-layout.js'
 import {seeded} from './structure.js'
 import {sun} from './light.js'
@@ -126,20 +127,20 @@ const shader=`
   }
   vec3 headlights(vec3 p,vec4 pose){
     vec2 r=p.xz-pose.xy;
-    float z=dot(r,vec2(-pose.w,-pose.z))-2.;
+    float z=dot(r,vec2(-pose.w,-pose.z))${lights.front[2]};
     if(z<.02 || z>37.)return vec3(0.);
-    float x=abs(dot(r,vec2(pose.z,-pose.w)))-.52;
-    float y=p.y-.708+z*.058;
+    float x=abs(dot(r,vec2(pose.z,-pose.w)))-${lights.front[0]};
+    float y=p.y-${lights.front[1]}+z*.0528;
     vec2 beam=vec2(x,y*2.72)/(.28+.47*z);
     float edge=1.-smoothstep(.13,1.,dot(beam,beam));
     float cut=1.-smoothstep(.11,.41,y/max(z,.3));
-    return (vec3(18.,15.8,12.)/(.48+z*z))*edge*cut*(1.-smoothstep(18.,37.,z));
+    return (vec3(16.2,17.4,18.)/(.48+z*z))*edge*cut*(1.-smoothstep(18.,37.,z));
   }
   float taillights(vec3 p,vec4 pose){
     vec2 r=p.xz-pose.xy;
-    float z=dot(r,pose.wz)-2.064;
-    float x=abs(dot(r,vec2(pose.z,-pose.w)))-.53;
-    vec3 d=vec3(x,p.y-.68,z);
+    float z=dot(r,pose.wz)-${lights.rear[2]};
+    float x=abs(dot(r,vec2(pose.z,-pose.w)))-${lights.rear[0]};
+    vec3 d=vec3(x,p.y-${lights.rear[1]},z);
     return smoothstep(-.23,.09,z)/(1.+6.7*dot(d,d));
   }
   void main(){

@@ -2,9 +2,9 @@
 import {execFileSync} from 'node:child_process'
 import {renameSync,statSync} from 'node:fs'
 const reels=[
-  ['Bayside-86','Showcase',11400,1920,1920],
-  ['Bayside-86-Lap','One-Lap',10500,1920,4020],
-  ['Bayside-86-4K','Showcase-4K',22600,3840,1920]
+  ['Bayside-GT','Showcase',11400,1920,1920],
+  ['Bayside-GT-Lap','One-Lap',10500,1920,3720],
+  ['Bayside-GT-4K','Showcase-4K',22600,3840,1920]
 ]
 for(const [name,short,rate,width,count] of reels){
   if(process.argv[2]&&process.argv[2]!==short)continue

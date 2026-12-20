@@ -1,7 +1,8 @@
 import * as T from 'three'
+import {body,axle,lights} from './gt500.js'
 import { stopLamp } from './rolling.js'
 import { Reflector } from 'three/addons/objects/Reflector.js'
-import { HALF_WIDTH,gantries } from './track.js'
+import { GRID,HALF_WIDTH,gantries } from './track.js'
 import { Conditions } from './conditions.js'
 import { LIGHT } from './bake-layout.js'
 
@@ -34,7 +35,8 @@ function ribbon(track) {
 }
 
 export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
-  const road = new Reflector(ribbon(track), {textureWidth:768,textureHeight:432,multisample:0,clipBias:.001})
+  const clipBias=.001
+  const road = new Reflector(ribbon(track), {textureWidth:768,textureHeight:432,multisample:0,clipBias})
   road.rotation.x = -Math.PI/2
   road.receiveShadow = true
   road.renderOrder = -1
@@ -43,6 +45,7 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
   // oscillating between mirror pixels when the driver is stationary.
   const reflect=road.onBeforeRender
   const focalScale={value:1}
+  const mirrorDepthParams={value:new T.Vector2(0,.5*clipBias)}
   road.onBeforeRender=function(renderer,scene,camera){
     const p=camera.projectionMatrix.elements
     focalScale.value=.5*Math.abs(p[5])
@@ -50,8 +53,12 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
     p[8]=p[9]=0
     try{reflect.call(this,renderer,scene,camera)}
     finally{p[8]=x;p[9]=y}
+    // The mirror's projection clips at y=0. Its last column already
+    // contains the reflected eye height times the oblique plane scale.
+    mirrorDepthParams.value.x=-2/Math.min(-.0001,this.camera.projectionMatrix.elements[14])
   }
   const mirror = road.getRenderTarget()
+  mirror.depthTexture=new T.DepthTexture(mirror.width,mirror.height,T.UnsignedIntType)
   mirror.texture.generateMipmaps = true
   mirror.texture.minFilter = T.LinearMipmapLinearFilter
   const {textureMatrix,tDiffuse} = road.material.uniforms
@@ -65,6 +72,7 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
   for(const t of [maps.asphalt,maps.roughness,maps.normal]) t.repeat.setScalar(1/5.1)
   road.material.onBeforeCompile = shader=>{
     Object.assign(shader.uniforms,{
+      mirrorDepthParams,mirrorDepth:{value:mirror.depthTexture},
       textureMatrix,mirrorTex:tDiffuse,oldTar:{value:maps.cracks},pose:{value:pose},brake,clock,focalScale,
       climate:weather.uniform,
       plumeShadow:{value:mist?.shadow.texture??null},
@@ -84,7 +92,8 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       roadXZ = vec2(position.x,-position.y);
     `)
     shader.fragmentShader = `
-      uniform sampler2D mirrorTex;
+      uniform sampler2D mirrorTex,mirrorDepth;
+      uniform vec2 mirrorDepthParams;
       uniform sampler2D oldTar,plumeShadow;
       uniform bool mistActive;
       uniform vec3 mistOrigin;
@@ -96,6 +105,15 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       varying vec4 projMirror;
       varying vec2 lane;
       varying vec2 roadXZ;
+      // Integrate the wet layer over the ray footprint independently of the
+      // albedo. The small stones need much less filtering than their glints.
+      // The regularisation radius is in metres, not screen-space pixels.
+      vec4 filmSample(sampler2D surface,vec2 uv,vec2 repeats,float width){
+        vec2 x=dFdx(uv),y=dFdy(uv);
+        float a=length(x/repeats),b=length(y/repeats);
+        return textureGrad(surface,uv,x*sqrt(2.56+width*width/max(a*a,1.e-9)),
+          y*sqrt(2.56+width*width/max(b*b,1.e-9)));
+      }
       float sunThroughSmoke(){
         if(!mistActive||climate.w<.001)return 1.;
         vec2 uv=(roadXZ-mistOrigin.xz+vec2(16.,0.))/48.;
@@ -125,11 +143,11 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       vec3 footprint(vec3 lit,vec4 frame,float stopping){
         vec2 delta=roadXZ-frame.xy;
         vec2 local=vec2(dot(delta,frame.zw),dot(delta,vec2(-frame.w,frame.z)));
-        float d=length(vec2(max(abs(local.x)-.53,0.),max(abs(local.y)-1.32,0.)));
-        vec2 patchOffset=vec2((abs(local.x)-.7103)*.87,abs(local.y+.031)-1.1945);
+        float d=length(vec2(max(abs(local.x)-.68,0.),max(abs(local.y)-1.63,0.)));
+        vec2 patchOffset=vec2((abs(local.x)-${axle.halfTrack})*.83,abs(local.y)-${axle.rear});
         float contact=smoothstep(.08,.267,length(patchOffset));
         lit*=(.128+.872*smoothstep(.07,.77,d))*(.042+.958*contact);
-        vec2 rear=vec2((abs(local.x)-.5)*1.7,(local.y-2.3)*.68);
+        vec2 rear=vec2((abs(local.x)-${lights.rear[0]})*1.7,(local.y-2.57)*.68);
         lit+=vec3(.156,.001,.0003)*exp(-dot(rear,rear)*1.8)*(.45+stopping);
         return lit;
       }
@@ -144,10 +162,10 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
         vec3 d=vec3(roadXZ.x-origin.x,-origin.y,roadXZ.y-origin.z);
         mat2 turn=mat2(frame.z,-frame.w,frame.w,frame.z);
         vec2 start=turn*ref;
-        vec3 p=vec3(start.x,origin.y-.54,start.y);
+        vec3 p=vec3(start.x,origin.y-.455,start.y);
         d.xz=turn*d.xz;
         vec3 inv=(2.*step(vec3(0.),d)-1.)/max(abs(d),vec3(.00001));
-        vec3 extent=vec3(.838,.392,2.03);
+        vec3 extent=vec3(${body.halfWidth},.37,${body.halfLength});
         vec3 A=(-extent-p)*inv,B=(extent-p)*inv;
         vec3 lo=min(A,B),hi=max(A,B);
         float enter=max(0.,max(max(lo.x,lo.y),lo.z));
@@ -178,20 +196,23 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       float gauge=max(.004,fwidth(v)*.66);
       float closeRange=1.-smoothstep(.11,.62,gauge);
       vec3 cracked = texture2D(oldTar,roadXZ*.112).rgb;
-      float wear = texture2D(map,roadXZ*vec2(.07,.13)).g;
-      float big = texture2D(oldTar, roadXZ*.031).g;
-      float grit = texture2D(roughnessMap,vRoughnessMapUv).g;
+      float groundRange=length(vViewPosition);
+      float radius=.009+.037*smoothstep(3.,23.,groundRange);
+      vec3 filmAggregate=filmSample(oldTar,roadXZ*.112,vec2(.112),radius).rgb;
+      float wear = filmSample(map,roadXZ*vec2(.07,.13),vec2(.07,.13),radius).g;
+      float big = filmSample(oldTar,roadXZ*.031,vec2(.031),radius).g;
+      float grit = filmSample(roughnessMap,vRoughnessMapUv,vec2(1./5.1),radius).g;
       float shed=(1.-smoothstep(${LIGHT.hall.side-1},${LIGHT.hall.side},abs(roadXZ.x)))*
         smoothstep(${LIGHT.hall.lo}.,${LIGHT.hall.lo+3}.,roadXZ.y)*(1.-smoothstep(${LIGHT.hall.hi-3}.,${LIGHT.hall.hi}.,roadXZ.y));
       float rain=climate.y*(1.-shed);
       float damp=climate.z-.113*shed;
       float rut=abs(mod(lane.x+2.95,5.9)-2.95);
-      float wornTracks=1.-smoothstep(.086,.36,abs(rut-.78));
+      float wornTracks=1.-smoothstep(.086,.36,abs(rut-${axle.halfTrack}));
       // Long aggregate changes and wheel-polished bands change how a film
       // of water catches the light. Keep the shape fixed in road space.
-      float polish=texture2D(oldTar,vec2(lane.x*.079,v*.011)).g;
+      float polish=filmSample(oldTar,lane*vec2(.079,.011),vec2(.079,.011),radius).g;
       float pathPressure=smoothstep(.047,.178,polish);
-      float dampStrip=smoothstep(.17,.64,abs(rut-.767))-.41;
+      float dampStrip=smoothstep(.17,.64,abs(rut-${axle.halfTrack}))-.41;
       float patchU=lane.x+.27*sin(v*.073)+.086*sin(v*.339);
       float lanePatch=repeatPaint(patchU-1.83,7.59,1.11,pixel);
       float laneLength=repeatPaint(v+2.37*lane.x,81.4,4.05,gauge+pixel*2.37);
@@ -199,11 +220,11 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       float repaired=sin(v*.39+lane.x*.9)*.15+.043*sin(3.32*v-lane.x)+.096*(cracked.g-.15);
       float tarCoat=repeatPaint(patchU+repaired-2.92,7.59,.031,pixel+.086*gauge);
       tarCoat*=smoothstep(.061,.135,polish)*(1.-smoothstep(.05,.31,gauge));
-      float tide=texture2D(oldTar,roadXZ*vec2(.046,.037)+.219).b;
-      float basin=wear*.32+big*1.15+tide*.62-cracked.r*.48+.024*wornTracks
+      float tide=filmSample(oldTar,roadXZ*vec2(.046,.037)+.219,vec2(.046,.037),radius).b;
+      float basin=wear*.32+big*1.15+tide*.62-filmAggregate.r*.48+.024*wornTracks
         +.045*(pathPressure-.5)-.027*asphaltPatch-.022*dampStrip;
       float flood=basin+(damp-.81)*.38;
-      float lip=.037+min(.068,fwidth(flood)*.63);
+      float lip=.046+.035*smoothstep(.021,.33,gauge);
       float water=smoothstep(.227-lip,.227+lip,flood);
       vec2 splash=vec2(0.);
       if(rain>.005){
@@ -216,10 +237,17 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       float guide=directionArrow(v,rut,pixel,gauge)*(1.-smoothstep(7.11,8.,x));
       float eye=repeatPaint(v-3.22,22.,.066,gauge)*stripe(x-2.95,.061,pixel)*closeRange;
       float baseEye=repeatPaint(v-3.22,22.,.103,gauge)*stripe(x-2.95,.092,pixel)*closeRange;
-      // Old timing paint has been ground into the aggregate by launches.
-      float front=stripe(v-2.68,.168,gauge);
-      float boxEdge=stripe(rut-1.25,.061,pixel)*(1.-smoothstep(1.35,1.44,abs(v-.85)));
-      float boxTop=stripe(v-2.22,.061,gauge)*(1.-smoothstep(1.23,1.28,rut));
+      // The front splitter stops just short of the white line. Two rows
+      // of worn timing checks are filtered with the same footprint as the
+      // lane paint, including at grazing angles on the approach.
+      float grid=v-${GRID.toFixed(1)};
+      float timing=grid-${(body.halfLength+.2025).toFixed(3)};
+      float front=stripe(timing,.168,gauge);
+      float checker=repeatPaint(lane.x+.15,.6,.15,pixel);
+      float flag=checker*stripe(timing-.365,.15,gauge)+(1.-checker)*stripe(timing-.665,.15,gauge);
+      front=max(front,.93*flag);
+      float boxEdge=stripe(rut-1.25,.061,pixel)*stripe(grid,2.15,gauge);
+      float boxTop=stripe(grid-2.15,.061,gauge)*stripe(rut,1.31,pixel);
       paint=max(paint,max(max(boxEdge,boxTop),front)*(1.-smoothstep(8.55,8.64,x)));
       float border = stripe(x-9.22,.065,pixel);
       float rumble=stripe(x-9.84,.51,pixel)*repeatPaint(v+.75,3.,.75,gauge);
@@ -227,9 +255,9 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       float steelEdge=repeatPaint(v-17.5,49.,.131,gauge)-repeatPaint(v-17.5,49.,.073,gauge);
       float groove = .96*wornTracks;
       float arc = .9*sin(v*.091)+2.65*sin(v*.035);
-      float rubber=stripe(abs(lane.x-arc)-.715,.095,pixel+.056);
+      float rubber=stripe(abs(lane.x-arc)-${axle.halfTrack},.138,pixel+.056);
       float driftDistance=length((roadXZ-vec2(1.53,151.83))*vec2(1.,.87));
-      float scuff=stripe(abs(driftDistance-5.47)-.71,.113,.045+pixel)*
+      float scuff=stripe(abs(driftDistance-5.47)-${axle.halfTrack},.149,.045+pixel)*
         smoothstep(.01,.17,big+wear*.74)*(1.-smoothstep(.06,.31,gauge));
       // Bolted slot drains with inset metal frames along the shoulder.
       float drainZ=mod(v+sign(lane.x)*3.33,18.72)-9.36;
@@ -267,25 +295,28 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       metalnessFactor+=max(.66*rim*(1.-slots*inset),.67*steelEdge);
     `).replace('#include <normal_fragment_maps>',`
       vec3 roadPlanar=normal;
-      #include <normal_fragment_maps>
+      vec3 aggregate=filmSample(normalMap,vNormalMapUv,vec2(1./5.1),radius).xyz*2.-1.;
+      normal=normalize(tbn*vec3(aggregate.xy*normalScale,aggregate.z));
       vec3 disturbance=mat3(viewMatrix)*vec3(splash.x,0.,splash.y);
       normal=normalize(mix(normal,roadPlanar,max(water*.89,.61*steelEdge))+disturbance*.068);
-      // The GGX distribution uses roughness squared. Integrate the normal
-      // field within one fragment before evaluating reflected sun and bulbs.
-      vec3 gradH=dFdx(normal),gradV=dFdy(normal);
-      float variance=dot(gradH,gradH)+dot(gradV,gradV);
-      roughnessFactor=sqrt(sqrt(pow4(roughnessFactor)+min(.016,.16*variance)));
+      // Include unresolved slope energy. A derivative of the post-filter
+      // normal alternates between different pairs of samples as the road
+      // moves across a GPU's 2 x 2 fragment groups.
+      float unresolved=clamp(1.-dot(aggregate,aggregate),0.,1.);
+      float variance=.00037+.018*unresolved*(1.-water*.82);
+      roughnessFactor=sqrt(sqrt(pow4(roughnessFactor)+variance));
     `).replace('#include <opaque_fragment>',`
       vec2 q = projMirror.xy/projMirror.w;
-      float grazing = 1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-      vec2 grain = texture2D(normalMap,vNormalMapUv).rg-.5;
-      vec2 waves = texture2D(normalMap,roadXZ*.083).rg-.5;
+      vec3 layerNormal=normalize(mix(roadPlanar,normal,.42));
+      float grazing = 1.-clamp(dot(layerNormal,normalize(vViewPosition)),0.,1.);
+      vec2 grain = aggregate.xy*.5;
+      vec2 waves = filmSample(normalMap,roadXZ*.083,vec2(.083),radius).rg-.5;
       float distanceFade=1.-.81*smoothstep(6.,41.,length(vViewPosition));
       vec2 wobble=(grain*.047+waves*.023)*vec2(.39,1.)*(1.-water*.78)*distanceFade;
       wobble+=splash*vec2(.003,.006);
       vec2 texel=1./vec2(textureSize(mirrorTex,0));
       vec2 lookup=q+wobble;
-      vec2 dx=dFdx(lookup)/texel,dy=dFdy(lookup)/texel;
+      vec2 dx=dFdx(q)/texel,dy=dFdy(q)/texel;
       float footprintMip=.5*log2(max(1.,.32*max(dot(dx,dx),dot(dy,dy))));
       // A rough puddle scatters a given angular width even when the render
       // target doubles in height. Retain a 1.34-level floor for small mirrors.
@@ -305,6 +336,11 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       outgoingLight=footprint(outgoingLight,pose,brake);
       if(partnerState.x>.5)outgoingLight=footprint(outgoingLight,partnerPose,partnerState.y);
       #include <opaque_fragment>
+      // Given mirror depth d, alpha is 1 - W(road) / W(reflected object).
+      // It encodes parallax directly, bounded even at the horizon. Leave
+      // alpha = 1 for opaque objects and the conventional fallback.
+      float d=texture2D(mirrorDepth,q).r-mirrorDepthParams.y;
+      gl_FragColor.a=clamp(d*projMirror.w*mirrorDepthParams.x,0.,.986);
     `)
   }
   scene.add(road)

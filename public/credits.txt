@@ -1,28 +1,20 @@
-BAYSIDE 86
+BAYSIDE GT
 
-3D-модель автомобиля
-Toyota AE86 Sprinter Trueno Zenki © Martin Trafas
-https://sketchfab.com/3d-models/toyota-ae86-sprinter-trueno-zenki-a5737bf3cc9b4179a6e5ebe173ff70d9
-https://sketchfab.com/Bexxie
-Лицензия CC BY 4.0
-https://creativecommons.org/licenses/by/4.0/
+Toyota GR Supra GT500 • сезон 2026
+Для игры созданы собственные кузов, оптика, гоночный салон, колёса и ливрея № 26.
+Исходные параметрические поверхности и графика находятся в tools/supra/.
+Спецификация автомобиля и фотографии производителя
+https://toyotagazooracing.com/jp/supergt/cars/2026/
+Версия для игры представляет собой авторскую интерпретацию.
+Toyota, GR и Supra принадлежат их правообладателям.
 
-Версия GLB с Meshopt
-https://github.com/prexjhonverdeflor/3d-toyota/blob/main/public/models/toyota/scene.glb
-
-В игре изменены лакокрасочное покрытие, остекление, оптика и номерной знак.
-Добавлены анимация колёс, подвески и выхлопа, подвижный руль, цифровые
-приборы, зеркало и дворники. Для вспомогательных камер и второго автомобиля
-подготовлен упрощённый индексный буфер trueno-lod.bin на основе той же модели.
-Для вершин модели рассчитана видимость окружения в trueno-light.bin.
-Исходная атрибуция в assets/trueno-license.txt.
-
-This work is based on "Toyota AE86 Sprinter Trueno Zenki" (https://sketchfab.com/3d-models/toyota-ae86-sprinter-trueno-zenki-a5737bf3cc9b4179a6e5ebe173ff70d9) by Martin Trafas (https://sketchfab.com/Bexxie) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+Модель supra.glb сопровождают таблица видимости supra-light.bin и набор
+индексов supra-lod.bin для отражений, теней и второго автомобиля.
 
 Фактуры депо, витрин, домов, офисов, причалов, чешуи, мостов и растений
 Атласы shed-diff.webp, shops-diff.webp, homes-diff.webp, office-diff.webp,
 quay-diff.webp, freight-diff.jpg, saurian-diff.jpg, salt-diff.webp и quay-leaves-diff.png
-созданы для Bayside 86 с помощью встроенного
+созданы для Bayside GT с помощью встроенного
 ImageGen. Тексты запросов сохранены в ART.md проекта.
 В игре карта saurian-diff.jpg задаёт микрорельеф кожи. Эмаль судна enamel-diff.jpg
 подготовлена с помощью ImageGen.

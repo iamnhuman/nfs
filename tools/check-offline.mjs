@@ -12,14 +12,18 @@ import {mountAssets} from '../src/embedded.js'
 
 const html=readFileSync('index.html','utf8')
 const head=html.slice(0,html.indexOf('<script'))
-assert.ok(head.includes('<details class="credits">')&&head.includes('Martin Trafas'))
+assert.ok(head.includes('<details class="credits">')&&head.includes('Toyota GR Supra GT500 • сезон 2026')&&head.includes('Nelzonis1'))
 assert.ok(!/\b(?:src|href)="(?!data:|#)|@import|url\((?!["']?data:)/i.test(head))
 assert.ok(!/<script\b[^>]*\bsrc=/i.test(html))
 assert.equal(html.match(/<script>/g)?.length,1)
 const entry=html.slice(html.indexOf('<script>')+8,html.lastIndexOf('</script>'))
-const bundle=new Script(entry,{filename:'Bayside-86-offline.js'})
+const bundle=new Script(entry,{filename:'Bayside-GT-offline.js'})
 assert.ok(entry===readFileSync('play/game.js','utf8'),'Hosted and offline game bundles differ')
 const live=readFileSync('play/site.html','utf8')
+for(const page of [head,live]){
+  assert.match(page,/<title>Bayside GT — дрифт на Toyota GR Supra GT500<\/title>/)
+  assert.doesNotMatch(page,/Bayside 86|AE86|Trueno/i)
+}
 const pages=process.argv.includes('--pages')
 const baseURI='https://iamnhuman.github.io/nfs/'
 const requested=new Set()
@@ -57,7 +61,7 @@ for(const name of names){
   }
 }
 assert.ok(blocks.every(node=>node.removed))
-const toyota=await new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/trueno.glb')
+const toyota=await new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/supra.glb')
 let meshes=0
 toyota.scene.traverse(node=>{if(node.isMesh)meshes++})
 assert.ok(meshes>1)
@@ -97,6 +101,7 @@ if(process.argv.includes('--gpu')){
   }
   Object.assign(globalThis,{
     document:{baseURI,documentElement:{dataset:{publicRoot:pages?live.match(/data-public-root="([^"]+)"/)[1]:null,
+      vehicleVersion:pages?live.match(/data-vehicle-version="([^"]+)"/)[1]:null,
       lightVersion:pages?live.match(/data-light-version="([^"]+)"/)[1]:null}},
       addEventListener(){},createElement:element,createElementNS:(_,tag)=>tag==='img'?image():element(),
       getElementById:id=>controls[id],querySelectorAll:q=>q==='script[data-bayside-asset]'?data:[]},

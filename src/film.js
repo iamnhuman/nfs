@@ -174,7 +174,7 @@ export function film(renderer,small,type,weather,key,volume,mist,dust,motions=[]
   const options=aaOptions(type,msaa)
   const player=new BodyHistory(),partner=new BodyHistory()
   const flow=harbourMotion(!small&&type===T.HalfFloatType?motions:[])
-  let filter='Выкл',phase=0
+  let filter='Выкл',phase=0,wetHistory=false
   const depth=new T.DepthTexture(1,1,T.UnsignedIntType)
   const target=new T.WebGLRenderTarget(1,1,{
     type,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,samples:small?0:msaa,depthTexture:depth
@@ -192,7 +192,7 @@ export function film(renderer,small,type,weather,key,volume,mist,dust,motions=[]
     rollMain:{value:new T.Vector4()},rollOther:{value:new T.Vector4()},
     ...flow.uniforms,transit:{value:new T.Vector4()},bodyHistory:{value:player.project},motor:{value:player.frame},
     partnerHistory:{value:partner.project},companion:{value:partner.frame},spatial:{value:0},...air.uniforms}
-  const temporal=temporalResolve(surface,u,target.texture)
+  const temporal=temporalResolve(surface,u,target.texture,type)
   const meter=exposure(type,u)
   const glow=glowPyramid(type,u.frameTex)
   const print=surface('Photo resolve',{previousPhoto:u.previousPhoto,time:u.time},`
@@ -320,7 +320,8 @@ export function film(renderer,small,type,weather,key,volume,mist,dust,motions=[]
       u.spatial.value=filter==='TAA'?2:filter==='FXAA'?1:0
       const samples=filter==='MSAA'?msaa:0
       // Only the texture reaching exposure and bloom needs a mip chain.
-      const mips=filter!=='TAA'
+      wetHistory=!photo&&filter!=='Выкл'&&filter!=='TAA'
+      const mips=filter!=='TAA'&&!wetHistory
       if(target.samples!==samples||target.texture.generateMipmaps!==mips){
         target.dispose()
         target.samples=samples
@@ -332,7 +333,7 @@ export function film(renderer,small,type,weather,key,volume,mist,dust,motions=[]
     resize(w,h){
       history=false;sample=0;phase=0
       u.frameTex.value=target.texture
-      temporal.resize(w,h,filter==='TAA')
+      temporal.resize(w,h,filter==='TAA'||wetHistory,wetHistory)
       for(const rt of prints)rt.dispose()
       prints.length=0
       u.previousPhoto.value=null
@@ -393,7 +394,7 @@ export function film(renderer,small,type,weather,key,volume,mist,dust,motions=[]
         camera.projectionMatrix.copy(projection)
         camera.projectionMatrixInverse.copy(projection).invert()
       }
-      u.frameTex.value=temporal.apply(renderer,ortho,shifted&&history)
+      u.frameTex.value=temporal.apply(renderer,ortho,(shifted||wetHistory)&&history&&dt>0&&dt<.085,dt)
       u.glareMap.value=glow.apply(renderer,ortho)
       u.meter.value=meter(renderer,ortho,dt,meterReset,camera)
       meterReset=false

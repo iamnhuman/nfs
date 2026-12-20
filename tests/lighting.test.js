@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import * as T from 'three'
 import {IrradianceField,shBasis} from '../src/irradiance.js'
 import {Circuit} from '../src/track.js'
+import {axle} from '../src/gt500.js'
 import {AIR,LIGHT} from '../src/bake-layout.js'
 import {Conditions} from '../src/conditions.js'
 import {lightVolume} from '../src/air.js'
@@ -68,6 +69,21 @@ test('eight-cell SH interpolation is periodic and clamps all four car corners on
   }
   const body=f.sampleBody(track.at(110),{...track.at(110),m:110,lateral:0})
   assert.ok(Math.abs(body[0]-body[54])>.02)
+})
+test('vehicle irradiance probes follow all four GT wheel centres through a powerslide',()=>{
+  const f=new IrradianceField(file,track.length)
+  for(const delta of [0,.67,-1.12]){
+    const cursor={m:319.2,lateral:-2.72,heading:1.46}
+    const car={x:0,z:0,heading:cursor.heading+delta}
+    const values=f.sampleBody(car,cursor)
+    let i=0
+    for(const z of [axle.rear,axle.front])for(const x of [-axle.halfTrack,axle.halfTrack]){
+      const m=cursor.m+x*Math.sin(delta)-z*Math.cos(delta)
+      const lane=cursor.lateral+x*Math.cos(delta)+z*Math.sin(delta)
+      const expected=f.sample(m,lane)
+      for(let k=0;k<27;k++)assert.ok(Math.abs(values[i++]-expected[k])<1e-6)
+    }
+  }
 })
 test('lighting scales linearly and an arbitrary point can be evaluated with all sources off',()=>{
   const f=new IrradianceField(file,track.length)

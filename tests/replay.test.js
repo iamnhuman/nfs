@@ -92,3 +92,27 @@ test('scrubbing selects historical tyre packets and restores the original live b
   assert.deepEqual(fx.clouds.buffer.array,original)
   assert.equal(fx.clouds.mesh.geometry.instanceCount,91)
 })
+
+test('side exhaust follows loaded upshifts, boost and the same clock when rewinding',()=>{
+  const car=new CarDynamics(),movie=new Replay(),input={throttle:1,boost:1}
+  let cut
+  for(let i=0;i<420;i++){
+    const gear=car.gear
+    if(i===190)input.boost=0
+    car.step(1/120,input)
+    if(car.gear>gear){
+      assert.equal(car.overrun,1)
+      cut??=i
+    }
+    movie.record(i/120,car,input,{active:false})
+  }
+  assert.ok(cut>0&&cut<190)
+  const at=movie.sample((cut+.5)/120)
+  assert.ok(at.car.jet>.99&&at.car.overrun>.9&&at.car.overrun<1)
+  const saved={...at.car}
+  const after=movie.sample(3.4)
+  assert.ok(after.car.jet<.001&&after.car.overrun===0)
+  assert.deepEqual(movie.sample((cut+.5)/120).car,saved)
+  car.reset()
+  assert.equal(car.jet+car.overrun+car.pulse,0)
+})

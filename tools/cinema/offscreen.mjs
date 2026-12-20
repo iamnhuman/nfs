@@ -10,6 +10,10 @@ import {filmContext} from './gl.mjs'
 // its own colour/depth buffers and never needs a desktop window.
 export async function offscreen(w,h,director,arg=(_,fallback)=>fallback){
   const gl=filmContext(w,h,process.argv.includes('--debug'))
+  if(process.argv.includes('--ldr')){
+    const get=gl.getExtension
+    gl.getExtension=k=>k.startsWith('EXT_color_buffer_')?null:get(k)
+  }
   const load=name=>Uint8Array.from(fs.readFileSync('public'+name)).buffer
   globalThis.self=globalThis
   globalThis.createImageBitmap=async blob=>loadImage(Buffer.from(await blob.arrayBuffer()))
@@ -39,11 +43,12 @@ export async function offscreen(w,h,director,arg=(_,fallback)=>fallback){
   const html=fs.readFileSync('web/index.html','utf8')
   const elems=Object.fromEntries([...html.matchAll(/id="(\w+)"/g)].map(m=>[m[1],elem(m[1])]))
   elems.rpm=elem();elems.fuel=elem()
-  const prefs={quality:1,aa:arg('aa','Авто'),climate:+arg('climate',0)}
+  const compact=process.argv.includes('--mobile')
+  const prefs={quality:+arg('quality',compact?0:1),aa:arg('aa','Авто'),climate:+arg('climate',0)}
   Object.assign(globalThis,{
     document:{addEventListener(){},createElement:elem,getElementById:id=>elems[id],querySelectorAll:()=>[]},
     window:{addEventListener(k,f){events[k]=f}},localStorage:{getItem:()=>JSON.stringify(prefs),setItem(){}},
-    matchMedia:()=>({matches:false}),innerWidth:w,innerHeight:h,devicePixelRatio:1,requestAnimationFrame:fn=>fn(0)
+    matchMedia:query=>({matches:compact&&query==='(pointer: coarse)'}),innerWidth:w,innerHeight:h,devicePixelRatio:1,requestAnimationFrame:fn=>fn(0)
   })
   let step,renderer
   await start(e=>{throw e},opts=>{

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {axle} from './gt500.js'
 import {LIGHT} from './bake-layout.js'
 import {sampleSteel} from './structural-light.js'
 import {coneVertex,coneTransform,coneFragment,contactLight} from './vehicle-light.js'
@@ -179,7 +180,7 @@ export class IrradianceField {
     const cos=Math.cos(dh),sin=Math.sin(dh)
     this.bodyFrame.set(car.x,car.z,Math.cos(car.heading),-Math.sin(car.heading))
     for(let k=0;k<4;k++){
-      const side=k%2?.72:-.72,forward=k<2?-1.56:1.56
+      const side=k%2?axle.halfTrack:-axle.halfTrack,forward=k<2?-axle.rear:-axle.front
       const coeff=this.sample(cursor.m+cos*forward+sin*side,cursor.lateral+cos*side-sin*forward)
       this.patches.set(coeff,k*27)
     }
@@ -236,7 +237,7 @@ export class IrradianceField {
     const sample=mobile?`
       vec3 carWorldPosition=cameraPosition-transpose(mat3(viewMatrix))*vViewPosition;
       vec2 dBody=carWorldPosition.xz-bodyFrame.xy;
-      vec2 patchUV=clamp(.5+vec2(dot(dBody,bodyFrame.zw),dot(dBody,vec2(bodyFrame.w,-bodyFrame.z)))/vec2(1.44,3.12),0.,1.);
+      vec2 patchUV=clamp(.5+vec2(dot(dBody,bodyFrame.zw),dot(dBody,vec2(bodyFrame.w,-bodyFrame.z)))/vec2(${2*axle.halfTrack},${axle.rear-axle.front}),0.,1.);
       vec3 fieldN=inverseTransformDirection(normal,viewMatrix);
       #ifdef HAS_VISIBILITY_CONE
         fieldN=openNormal(fieldN);

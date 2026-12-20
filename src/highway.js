@@ -117,7 +117,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
   const timing=printed(1536,162,(c,w,h)=>{
     c.fillStyle='#11171e';c.fillRect(0,0,w,h)
     c.fillStyle='#eee';c.textAlign='center';c.font='italic 900 112px Arial'
-    c.fillText('BAYSIDE   86',768,123)
+    c.fillText('BAYSIDE   GT',768,123)
     for(const x of [38,1183]){
       for(let i=0;i<10;i++){
         c.fillStyle=i%3===0?'#b32914':'#ff5730'
@@ -127,17 +127,17 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
       }
     }
   },.68)
-  const start=track.at(-.35)
+  const depotGate=track.at(-.35)
   for(const side of [-1,1]){
-    box(dark,at(start,3.36,11.05*side),.49,6.84,.66,start.heading,true)
-    box(amber,at(start,3.34,10.78*side),.062,5.18,.068,start.heading)
+    box(dark,at(depotGate,3.36,11.05*side),.49,6.84,.66,depotGate.heading,true)
+    box(amber,at(depotGate,3.34,10.78*side),.062,5.18,.068,depotGate.heading)
   }
-  box(dark,at(start,6),22.6,1.93,.57,start.heading,true)
-  put(new T.PlaneGeometry(),timing,at(start,6,0,-.318),V(17.61,1.86,1),yaw(start.heading),false)
+  box(dark,at(depotGate,6),22.6,1.93,.57,depotGate.heading,true)
+  put(new T.PlaneGeometry(),timing,at(depotGate,6,0,-.318),V(17.61,1.86,1),yaw(depotGate.heading),false)
   // Recessed timing lights. The diffuser faces the approaching car, with
   // a metal sill underneath so it doesn't flash straight down into the hatch.
   const flood=light(0xe7f3ff,3.34)
-  const gate=(mat,x,y,z,w,h,d)=>box(mat,at(start,y,x,-z),w,h,d,start.heading)
+  const gate=(mat,x,y,z,w,h,d)=>box(mat,at(depotGate,y,x,-z),w,h,d,depotGate.heading)
   for(const y of [5.072,6.932])gate(steel,0,y,.353,22.18,.071,.14)
   for(let i=-2;i<=2;i++){
     const x=i*3.86
@@ -167,6 +167,9 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
     }
   }
   for(const side of [-1,1]){
+    const marker=side>0?amber:cold
+    const lens=bake?marker:marker.clone()
+    if(!bake)lens.userData.emittingSide=-side
     const edge=(m,y,off=.45)=>at(track.at(m),y,(W+off)*side)
     const n=Math.ceil(track.length/3.7)
     for(let i=0;i<n;i++){
@@ -180,7 +183,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
       if(i%2===0){
         // The glass is in front of the bevel, with a recessed rubber gasket.
         box(dark,edge(m,.67,.244),.086,.152,.362,p.heading)
-        box(side>0?amber:cold,edge(m,.67,.184),.055,.096,.27,p.heading)
+        box(lens,edge(m,.67,.184),.055,.096,.27,p.heading)
       }
       if(danger && i%2===0){
         signs.bend(edge(m,1.881,.247),p.heading-side*.595,side)

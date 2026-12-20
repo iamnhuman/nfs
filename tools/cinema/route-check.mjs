@@ -4,12 +4,12 @@
 import assert from 'node:assert/strict'
 import {offscreen} from './offscreen.mjs'
 import {picture} from './picture.mjs'
-import {glassMotion,roadMotion,pulse} from './stability.mjs'
+import {glassMotion,mirrorMotion,roadMotion,pulse} from './stability.mjs'
 
 const arg=(k,f)=>process.argv.find(s=>s.startsWith('--'+k+'='))?.split('=')[1]??f
-const w=+arg('w',960),h=+arg('h',540),fps=60,n=+arg('frames',42)
+const w=+arg('w',960),h=+arg('h',540),fps=+arg('fps',60),n=+arg('frames',42)
 const director=picture('lap',arg,fps)
-const starts=arg('positions','0,3.2,5.95,9.3,13.2,17,24.4,31.1,46.6,48.9,57.1,64').split(',').map(Number)
+const starts=arg('positions','0,.96,3.2,4.18,5.95,9.3,13.2,17,18.13,24.4,31.1,46.6,48.9,57.1,60.7').split(',').map(Number)
 const pixels=Buffer.alloc(w*h*4)
 const view=director.frame
 let jump=false
@@ -18,21 +18,26 @@ director.frame=function(state){
   data.cut||=jump
   return data
 }
-const {gl,step}=await offscreen(w,h,director,arg)
+const {gl,step,renderer}=await offscreen(w,h,director,arg)
 const avg=a=>a.reduce((b,c)=>b+c,0)/a.length
 const percentile=(a,f)=>a.slice().sort((a,b)=>a-b)[Math.min(a.length-1,Math.floor(a.length*f))]
-console.log(w+'x'+h+' • climate '+arg('climate',0)+' • '+arg('aa','Авто'))
+const mobile=process.argv.includes('--mobile')
+console.log(w+'x'+h+' • '+fps+' Hz • climate '+arg('climate',0)+' • '+arg('aa','Авто')+
+  ' • quality '+arg('quality',mobile?0:1)+(mobile?' (coarse pointer)':''))
 for(const at of starts){
   const light=[],timing=[],whites=[],shadows=[]
   const frame=director.frame
   const hatch=process.argv.includes('--glass')?glassMotion(director,w,h,fps):null
   const road=process.argv.includes('--road')?roadMotion(director,w,h):null
+  const lamps=process.argv.includes('--lamps')?mirrorMotion(director,w,h):null
   const lead=15
   for(let i=0;i<n+lead;i++){
     director.index=Math.round(fps*at)+i
     jump=i===0
     const t=performance.now()
     step(1000+director.index*1000/fps)
+    assert.equal(renderer.domElement.width,w)
+    assert.equal(renderer.domElement.height,h)
     assert.equal(gl.frame(pixels,0,1),0,'GL error')
     if(i<lead)continue
     timing.push(performance.now()-t)
@@ -46,6 +51,7 @@ for(const at of starts){
     shadows.push(dark/count)
     hatch?.measure(pixels,i-lead)
     road?.measure(pixels)
+    lamps?.measure(pixels)
   }
   const pulses=light.slice(1,-1).map((v,j)=>pulse(light[j],v,light[j+2]))
   const {m,speed}=director.telemetry[director.index]
@@ -56,10 +62,9 @@ for(const at of starts){
     'render + readback p50 '+percentile(timing,.5).toFixed(1)+' ms')
   assert.ok(Math.min(...light)>6&&Math.max(...light)<244,'extreme exposure at '+m)
   assert.ok(Math.max(...pulses)<16,'large isolated change at '+m)
-  if(hatch){
-    const metrics=hatch.report()
-    assert.ok(metrics.maxJump<7,'check hatch glass highlights')
-  }
-  if(road)assert.ok(road.report().worst<.28,'check road reflection stability')
+  const glassStats=hatch?.report(),roadStats=road?.report(),lampStats=lamps?.report()
+  if(hatch)assert.ok(glassStats.maxJump<7,'check hatch glass highlights')
+  if(road)assert.ok(roadStats.worst<.28,'check road reflection stability')
+  if(lamps)assert.ok(lampStats.tail<16,'check reflected lamp stability')
   director.frame=frame
 }

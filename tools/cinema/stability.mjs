@@ -1,4 +1,10 @@
 import {Matrix4, Vector3} from 'three'
+import {pane} from '../supra/profile.mjs'
+import {body as chassis} from '../../src/gt500.js'
+
+const width=[-1.13,1.13] // including both mirrors
+const heights=[0,chassis.height+.02]
+const ends=[-chassis.halfLength,chassis.halfLength]
 
 // Compare the raw light output, before video compression. Samples are taken in
 // fixed regions during the tail of each static shot (after exposure settles).
@@ -24,10 +30,9 @@ export function glassMotion(director,w,h,fps){
     return update.call(this,state)
   }
   const points=[]
-  for(let y=0;y<20;y++){
-    const z=1.22+.405*y/19
-    for(let x=0;x<80;x++)points.push(new Vector3(-.435+.87*x/79,1.625-.404*z,z))
-  }
+  // A patch high on the actual curved fastback, above the wing.
+  for(let y=0;y<20;y++)for(let x=0;x<80;x++)
+    points.push(pane(true,-.67+1.34*x/79,.54+.355*y/19))
   let a=new Float32Array(points.length),b=a.slice(),c=a.slice()
   const view=new Matrix4(),point=new Vector3()
   let triples=0,maxCount=0,total=0,maxJump=0,at=0,countAt=0
@@ -140,7 +145,7 @@ export function roadMotion(director,w,h){
     // Exclude the projected hull, rather than assuming the same screen
     // rectangle through every bend and under every bridge.
     let left=1,right=-1,roof=-1
-    for(const x of [-.98,.98])for(const y of [0,1.39])for(const z of [-2.11,2.11]){
+    for(const x of width)for(const y of heights)for(const z of ends){
       point.set(x,y,z).applyMatrix4(body).applyMatrix4(vp)
       left=Math.min(left,point.x)
       right=Math.max(right,point.x)
@@ -181,4 +186,88 @@ export function roadMotion(director,w,h){
     return {count,p95,flashes,worst}
   }
   return {measure,report}
+}
+
+// A lamp reflection, unlike a patch of asphalt, moves with the viewer.
+// Follow the reflected *source* through the actual view projection. Reject
+// occlusion by the GT and any ray which misses the paved part of the track.
+export function mirrorMotion(director,w,h){
+  const frame=director.frame,lights=[]
+  let camera,body,track
+  const pose=new Matrix4(),vp=new Matrix4(),p=new Vector3(),fwd=new Vector3()
+  director.frame=function(state){
+    camera=state.camera;body=state.toyota.cabinPose;track=state.track
+    if(!lights.length)state.scene.traverse(o=>{
+      if(!o.isInstancedMesh||o.material.name!=='Road light • area filter')return
+      for(let i=0;i<o.count;i++){
+        o.getMatrixAt(i,pose)
+        const source=new Vector3().setFromMatrixPosition(pose.premultiply(o.matrixWorld))
+        if(source.y<.5||source.y>12)continue
+        source.y*=-1
+        lights.push({source,last:-5,patch:source.clone()})
+      }
+    })
+    return frame.call(this,state)
+  }
+  let epoch=0
+  const light=[],jumps=[]
+  let largest=null
+  const tap=(b,x,y)=>{
+    const k=(x+w*y)*4
+    return b[k]*.2126+b[k+1]*.7152+b[k+2]*.0722
+  }
+  const r=Math.min(8,Math.max(2,Math.round(h*.005)))
+  function measure(bytes){
+    epoch++
+    camera.getWorldDirection(fwd)
+    vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    const eye=camera.position
+    let left=1,right=-1,roof=-1
+    for(const x of width)for(const y of heights)for(const z of ends){
+      p.set(x,y,z).applyMatrix4(body).applyMatrix4(vp)
+      left=Math.min(left,p.x);right=Math.max(right,p.x);roof=Math.max(roof,p.y)
+    }
+    for(const lamp of lights){
+      const {source}=lamp
+      const t=eye.y/(eye.y-source.y)
+      const ray=p.subVectors(source,eye)
+      const distance=t*ray.dot(fwd)
+      if(distance<5||distance>46)continue
+      p.copy(source).applyMatrix4(vp)
+      if(Math.abs(p.x)>.93||p.y<-.93||p.y>.5)continue
+      if(p.x>left-.026&&p.x<right+.026&&p.y<roof+.026)continue
+      const cx=(p.x*.5+.5)*w-.5,cy=(p.y*.5+.5)*h-.5
+      p.lerpVectors(eye,source,t)
+      if(track.nearest(p.x,p.z).distance>9.18)continue
+      let total=0,sum=0
+      for(let y=Math.floor(cy)-r;y<=cy+r+1;y++)for(let x=Math.floor(cx)-r;x<=cx+r+1;x++){
+        const k=Math.max(0,1-((x-cx)**2+(y-cy)**2)/(r*r))
+        total+=k;sum+=tap(bytes,x,y)*k
+      }
+      const value=sum/total
+      if(lamp.last===epoch-1&&lamp.a!==undefined){
+        const jump=pulse(lamp.a,lamp.b,value)
+        jumps.push(jump)
+        if(!largest||jump>largest.jump){
+          largest={jump,index:director.index-1,light:source.toArray(),patch:lamp.patch.toArray(),
+            xy:[lamp.x,lamp.y],values:[lamp.a,lamp.b,value]}
+        }
+        light.push(lamp.b)
+      }
+      lamp.a=lamp.last===epoch-1?lamp.b:undefined
+      lamp.b=value
+      lamp.last=epoch
+      lamp.patch.copy(p);lamp.x=cx;lamp.y=cy
+    }
+  }
+  return {measure,report(){
+    if(!lights.length||!light.length)throw Error('No reflected lamp samples')
+    jumps.sort((a,b)=>a-b);light.sort((a,b)=>a-b)
+    const percentile=(lst,f)=>lst[Math.floor(lst.length*f)]
+    const tail=percentile(jumps,.99),peak=jumps.at(-1),high=percentile(light,.95)
+    console.log('Reflected lamps • '+light.length+' triples • Y95 '+high.toFixed(2)+
+      ' • p99 pulse '+tail.toFixed(2)+' • max '+peak.toFixed(2))
+    if(process.argv.includes('--diagnose'))console.log('Largest',JSON.stringify(largest))
+    return {tail,peak,high,largest}
+  }}
 }

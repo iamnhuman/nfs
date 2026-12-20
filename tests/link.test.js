@@ -21,7 +21,15 @@ test('sharing metadata is in the first response and uses a public JPEG with the 
   assert.equal(tags['og:type'],'website')
   assert.equal(tags['twitter:card'],'summary_large_image')
   assert.equal(tags['og:image:type'],'image/jpeg')
-  assert.match(tags['og:title'],/Bayside 86/)
+  assert.match(tags['og:title'],/Bayside GT.*GR Supra GT500/)
+  assert.equal(tags['og:site_name'],'Bayside GT')
+  assert.equal(tags['og:title'],tags['twitter:title'])
+  for(const key of ['og','twitter']){
+    assert.match(tags[key+':image:alt'],/GR Supra GT500/)
+    assert.match(tags[key+':image'],/\/bayside-gt\.jpg\?v=/)
+  }
+  assert.equal((page.match(/BAYSIDE\s+<span>GT<\/span>/g)||[]).length,3)
+  assert.doesNotMatch(page,/AE86|Bayside 86|Trueno/i)
   assert.ok(tags['og:description']&&tags['og:image:alt'])
   assert.equal(tags['twitter:image'],tags['og:image'])
   const img=tags['og:image']
@@ -50,15 +58,20 @@ test('HTML for Pages has the same controls, resolves within /nfs and links the s
   const manager=new LoadingManager()
   const publicRoot=page.match(/data-public-root="([^"]+)"/)[1]
   const lightVersion=page.match(/data-light-version="([^"]+)"/)[1]
-  const lights=['irradiance','air','trueno-light','city-light','minus','yard-light','collapse']
+  const vehicleVersion=page.match(/data-vehicle-version="([^"]+)"/)[1]
+  const files=['supra.glb','supra-lod.bin','supra-light.bin']
+  const digest=createHash('sha256')
+  for(const file of files)digest.update(readFileSync('public/assets/'+file))
+  assert.equal(vehicleVersion,digest.digest('hex').slice(0,12))
+  const lights=['irradiance','air','city-light','minus','yard-light','collapse']
   const bundle=Buffer.concat(lights.map(n=>readFileSync('public/assets/'+n+'.bin')))
   assert.equal(lightVersion,createHash('sha256').update(bundle).digest('hex').slice(0,12))
   for(const baseURI of [site,site+'?demo=lap',site+'index.html']){
-    const done=mountAssets({baseURI,documentElement:{dataset:{publicRoot,lightVersion}},querySelectorAll:()=>[]},manager)
-    assert.equal(manager.resolveURL('/assets/trueno.glb'),site+'public/assets/trueno.glb')
+    const done=mountAssets({baseURI,documentElement:{dataset:{publicRoot,lightVersion,vehicleVersion}},querySelectorAll:()=>[]},manager)
+    for(const file of files)assert.equal(manager.resolveURL('/assets/'+file),site+'public/assets/'+file+'?v='+vehicleVersion)
     for(const n of lights)assert.equal(manager.resolveURL('/assets/'+n+'.bin'),site+'public/assets/'+n+'.bin?v='+lightVersion)
     assert.equal(manager.resolveURL('blob:car'),'blob:car')
     done()
-    assert.equal(manager.resolveURL('/assets/trueno.glb'),'/assets/trueno.glb')
+    assert.equal(manager.resolveURL('/assets/supra.glb'),'/assets/supra.glb')
   }
 })

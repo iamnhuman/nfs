@@ -1,7 +1,7 @@
 import * as T from 'three'
+import {body,cockpitFrame} from './gt500.js'
 
-// The factory glass sits on a 0.194:1 horizontal and 0.17:1 vertical slope.
-// A thin curved-corner insert follows the existing plastic housing.
+// Match the sloped, rounded housing in the Supra's roll cage.
 export function rearMirror(toyota,probe,small,type){
   const h=small?68:128
   const target=new T.WebGLRenderTarget(Math.round(h*3.53),h,{type})
@@ -25,9 +25,7 @@ export function rearMirror(toyota,probe,small,type){
         gl_FragColor=vec4(c*vec3(.73,.817,.88)*(1.-.21*dot(d*.49,d*.49))+.006,1.);
       }`
   }))
-  // In the assembled cabin the original lens face is at z = -0.1555 m.
-  // Keep this insert clear of it across the slanted face and the rolled lip.
-  glass.position.set(0,1.127,-.154)
+  glass.position.fromArray(cockpitFrame.mirror)
   glass.rotation.set(.168,.192,0,'YXZ')
   glass.layers.set(1)
   toyota.suspension.add(glass)
@@ -36,7 +34,8 @@ export function rearMirror(toyota,probe,small,type){
   return (car,inside,frame,fast,force)=>{
     glass.visible=inside
     if(inside&&(!wasInside||force||frame%(fast?4:2)===0)){
-      camera.position.set(car.x+1.89*Math.sin(car.heading),1.071,car.z+1.89*Math.cos(car.heading))
+      const tail=body.halfLength+.07
+      camera.position.set(car.x+tail*Math.sin(car.heading),1.03,car.z+tail*Math.cos(car.heading))
       camera.rotation.set(-.037,car.heading+Math.PI,0,'YXZ')
       probe.behind(toyota.rig,camera,target)
     }

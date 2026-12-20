@@ -5,16 +5,12 @@ import {availableParallelism} from 'node:os'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
-import {restorePanels} from '../src/panels.js'
 
 globalThis.self=globalThis
 globalThis.createImageBitmap=async()=>({width:1,height:1})
-const glb=Uint8Array.from(readFileSync('public/assets/trueno.glb')).buffer
+const glb=Uint8Array.from(readFileSync('public/assets/supra.glb')).buffer
 const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(glb,'')
-scene.scale.setScalar(.01)
-scene.rotation.y=Math.PI
-scene.position.y=-.006
-restorePanels(scene)
+scene.updateMatrixWorld(true)
 
 const meshes=[],entries=[]
 let vertices=0,triangles=0
@@ -91,5 +87,5 @@ header.write('VIS1')
 header.writeUInt32LE(meta.length,4)
 header.writeUInt32LE(spp,8)
 meta.copy(header,12)
-writeFileSync('.cache/trueno-light.bin',Buffer.concat([header,packed]))
-renameSync('.cache/trueno-light.bin','public/assets/trueno-light.bin')
+writeFileSync('.cache/supra-light.bin',Buffer.concat([header,packed]))
+renameSync('.cache/supra-light.bin','public/assets/supra-light.bin')

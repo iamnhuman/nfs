@@ -1,5 +1,10 @@
+import {body} from './gt500.js'
 import { CatmullRomCurve3, Vector3 } from 'three'
 
+// Keep survey distances stable for the baked lighting, track furniture and AI.
+// Only race timing wraps at the exposed span, clear of the depot and pylons.
+export const GRID = 246
+export const farTower=Object.freeze({x:-135,z:-319,h:61})
 export const HALF_WIDTH = 10.4
 export const gantries=Object.freeze([111,459,562,787,1015,1308,1526,1760])
 export const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
@@ -31,6 +36,12 @@ export class Circuit {
     })
   }
 
+  raceDistance(m,origin=GRID) {
+    const d=(m-origin)%this.length
+    if(Math.abs(d)<1e-7)return 0
+    return d<0?d+this.length:d
+  }
+
   at(m,offset=0) {
     const a = ((m%this.length + this.length)%this.length)/this.step
     const i = Math.floor(a)
@@ -59,14 +70,14 @@ export class Circuit {
 
   contain(car, p) {
     const a = car.heading-p.heading
-    const limit=HALF_WIDTH - (Math.abs(Math.cos(a))*.83+Math.abs(Math.sin(a))*2.07+.09)
+    const limit=HALF_WIDTH - (Math.abs(Math.cos(a))*body.halfWidth+Math.abs(Math.sin(a))*body.halfLength+.17)
     if(p.distance<=limit)return 0
     const sign=Math.sign(p.lateral)
     const nx=sign*Math.cos(p.heading), nz=-sign*Math.sin(p.heading)
     car.x=p.x+nx*limit
     car.z=p.z+nz*limit
     const impact=Math.max(0,car.vx*nx+car.vz*nz)
-    const loss=1-Math.min(.67,impact*.031+.007)
+    const loss=1-Math.min(.67,impact*.039+.012)
     car.vx=(car.vx-1.18*impact*nx)*loss
     car.vz=(car.vz-1.18*impact*nz)*loss
     // Lean the chassis back along the barrier so a glancing blow is recoverable.

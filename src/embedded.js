@@ -10,11 +10,12 @@ export function mountAssets(root=document,manager=DefaultLoadingManager){
   const rootPath=root.documentElement?.dataset?.publicRoot
   if(rootPath&&!nodes.length){
     const path=new URL(rootPath,root.baseURI)
-    const version=root.documentElement.dataset.lightVersion
+    const {lightVersion,vehicleVersion}=root.documentElement.dataset
     manager.setURLModifier(url=>{
       if(!url.startsWith('/assets/'))return url
       const resource=new URL(url.slice(1),path)
-      if(version&&/^\/assets\/(irradiance|air|trueno-light|city-light|minus|yard-light|collapse)\.bin$/.test(url))resource.searchParams.set('v',version)
+      if(vehicleVersion&&/^\/assets\/supra(?:\.glb|-(?:lod|light)\.bin)$/.test(url))resource.searchParams.set('v',vehicleVersion)
+      if(lightVersion&&/^\/assets\/(irradiance|air|city-light|minus|yard-light|collapse)\.bin$/.test(url))resource.searchParams.set('v',lightVersion)
       return resource.href
     })
     return ()=>manager.setURLModifier(undefined)

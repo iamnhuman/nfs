@@ -9,7 +9,7 @@ import {TourCamera} from './tour.js'
 import {DriveAudio} from './audio.js'
 import {TireEffects} from './effects.js'
 import {TireVolume} from './smoke.js'
-import {Circuit,clamp,HALF_WIDTH} from './track.js'
+import {Circuit,clamp,GRID,HALF_WIDTH} from './track.js'
 import {Run} from './run.js'
 import {makeRoad} from './road.js'
 import {lightWorld,reflectionProbe} from './light.js'
@@ -36,7 +36,7 @@ import {weatherEffects} from './weather-fx.js'
 import {portGlass} from './port-glass.js'
 import {commuter} from './rail.js'
 import {film} from './film.js'
-import {tuneCar} from './trueno.js'
+import {tuneCar} from './supra.js'
 import {installDetail} from './lod.js'
 import {distanceFilter} from './visibility.js'
 import {Telemetry} from './telemetry.js'
@@ -46,28 +46,13 @@ import {PhotoCamera} from './photo.js'
 import {Replay} from './replay.js'
 import {get,createHUD,stopwatch} from './hud.js'
 import {controls} from './input.js'
+import {preferences,save} from './preferences.js'
 
 const colors=[['Жемчуг',0xebece8],['Кармин',0xb81015],['Синий металлик',0x165cbd],
   ['Мандарин',0xff681c],['Графит',0x292e38]]
 const presets=['Авто','Высокая','Экономная']
 const fixed=1/120
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
-function saved(){
-  try{
-    const prefs=JSON.parse(localStorage.getItem('bayside-86-v1'))||{}
-    const choice=(value,count)=>Number.isInteger(value)&&value>=0&&value<count?value:0
-    const score=value=>Number.isFinite(value)&&value>0?value:0
-    return {
-      quality:choice(prefs.quality,presets.length),paint:choice(prefs.paint,colors.length),
-      aa:typeof prefs.aa==='string'?prefs.aa:'Авто',
-      climate:choice(prefs.climate,climates.length),muted:prefs.muted===true,leviathan:prefs.leviathan!==false,
-      record:score(prefs.record),lap:score(prefs.lap),pairBest:score(prefs.pairBest)
-    }
-  }catch{return {}}
-}
-function save(data){
-  try{localStorage.setItem('bayside-86-v1',JSON.stringify(data))}catch{/* Private mode */}
-}
 
 async function assets(renderer) {
   const textures=new T.TextureLoader().setPath('/assets/')
@@ -83,9 +68,9 @@ async function assets(renderer) {
   function tick(r){get('progress').style.transform='scaleX('+(++done/(Object.keys(names).length+10))+')';return r}
   const binary=name=>new T.FileLoader().setResponseType('arraybuffer').loadAsync('/assets/'+name+'.bin').then(tick)
   const [car,hdr,irradiance,air,lod,visibility,cityLight,...maps]=await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/trueno.glb').then(tick),
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/supra.glb').then(tick),
     new HDRLoader().loadAsync('/assets/belfast.hdr').then(tick),
-    binary('irradiance'),binary('air'),binary('trueno-lod'),binary('trueno-light'),binary('city-light'),
+    binary('irradiance'),binary('air'),binary('supra-lod'),binary('supra-light'),binary('city-light'),
     binary('minus').then(readMinus).then(rig=>['monster',rig]),
     binary('yard-light').then(bytes=>['yardLight',bytes]),
     binary('collapse').then(bytes=>['collapse',bytes]),
@@ -102,7 +87,7 @@ async function assets(renderer) {
 }
 
 export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),director=null){
-  const prefs=saved()
+  const prefs=preferences(presets.length,colors.length,climates.length)
   const small=matchMedia('(pointer: coarse)').matches
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.065,1220)
   const canvas=get('world')
@@ -175,7 +160,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const particles=new TireEffects(scene,small)
   const airParticles=weatherEffects(scene,camera,small,volume,illuminate.sunLight)
   const lens=film(renderer,small,type,weather,illuminate.sunLight,volume,mist,dust,motions)
-  const spawn=track.at(0)
+  const spawn=track.at(GRID)
   let started=false,paused=false,clean=false,refresh=true,renderOnce=true,refining=false
   let previousView='',lastInput={}
   const photo=new PhotoCamera(canvas,track,()=>{renderOnce=true})
@@ -198,7 +183,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     leaveTour()
     pilot=null
     get('run').hidden=false
-    run.join(cursor.m)
+    run.join(track.raceDistance(cursor.m))
     hud.say('Ты за рулём')
   }
   function enablePair(on){
@@ -335,7 +320,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       get('hud').classList.add('tour')
     }
     get('run').hidden=automatic
-    car.reset(spawn.x,spawn.z,automatic?spawn.heading:0)
+    car.reset(spawn.x,spawn.z,spawn.heading)
     mainPose.reset()
     cursor=track.nearest(car.x,car.z)
     if(tandem.active)enablePair(true)
@@ -438,7 +423,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       lastImpact=elapsed
     }
     if(pilot)return
-    const event=run.update(car,cursor.m,fixed,impact)
+    const event=run.update(car,track.raceDistance(cursor.m),fixed,impact)
     if(impact>3.3)tandem.breakLink()
     if(event.lapTime)hud.say('Круг за '+stopwatch(event.lapTime))
     else if(event.points)hud.say('+'+event.points.toLocaleString('ru-RU')+' очков')
@@ -495,7 +480,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     const visible=mainPose.at(accum/fixed)
     if(tandem.active)otherPose.at(accum/fixed)
     const roadPoint=track.nearest(visible.x,visible.z)
-    if(!frozen)encounter.tick(roadPoint.m,elapsed,started&&visible.speed>.1)
+    if(!frozen)encounter.tick(roadPoint.m,elapsed,started&&(input.throttle>0||visible.speed>.1))
     present(visible,roadPoint,input,visiblePair,elapsed,dt,raw,frozen)
     if(started&&!frozen)replay.record(elapsed,visible,input,visiblePair,toyota,partner)
   }
@@ -588,7 +573,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     if(!clean&&!photo.active&&!replay.active)hud.update(car,run,started,tandem)
     frame++
     // Dynamic resolution changes only after sustained pressure, never a single stall.
-    if(!quality && frame>16 && dt){
+    if(!quality && !director?.fullSize && frame>16 && dt){
       const previous=performanceBudget.detailed
       const next=performanceBudget.adapt(scale,raw)
       if(next!==scale||(!small&&previous!==performanceBudget.detailed)){scale=next;resize()}

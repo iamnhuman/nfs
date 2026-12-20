@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {axle} from './gt500.js'
 import {seeded} from './structure.js'
 import {LIGHT} from './bake-layout.js'
 
@@ -40,7 +41,7 @@ const surface=`
   uniform vec3 coatTravel;
   uniform float coatTurn;
   varying vec3 lacquerPoint;
-  // Over the start line the nearest bright crossbar is only 5 m above
+  // At the depot gate the nearest bright crossbar is only 5 m above
   // the road. Its depth must agree for both capture origins, or passing
   // beneath it produces a second, displaced image of the same lamp.
   float gantryFootprint(vec3 p,vec3 r) {
@@ -120,18 +121,14 @@ const ripple=`
     +w.y*vec3(perturb.x,0.,perturb.y)+w.z*vec3(perturb,0.);
   float beadMask=bead.a*filmWater.x;
   float flake=bead.b-.5;
-  // The two sides of a door hem are only a few millimetres apart. The
-  // rolled-in faces are hidden from most of the sky. Retain the broad outer
-  // panel normal at their shared edge, while shading the return as a recess.
-  vec3 panelN=cross(dFdx(pos),dFdy(pos));
-  panelN*=inversesqrt(max(1.e-23,dot(panelN,panelN)));
-  float hem=smoothstep(.68,.83,abs(panelN.z))*smoothstep(.718,.773,abs(pos.x))
-    *(1.-smoothstep(.835,.89,pos.y))*(1.-smoothstep(.76,.97,abs(pos.z)));
+  // Trim strips are modelled separately on the new shell. Darken the
+  // lower return below the sill, never a vertical slice of a curved panel.
+  float hem=1.-smoothstep(.092,.146,pos.y);
   // Fine road film is thrown back and upwards from the two contact patches.
   // Sample the fine flake channel in car coordinates to prevent
   // this material detail from swimming during camera motion.
   float back=step(.01,pos.z);
-  float aft=pos.z-mix(-1.225,1.164,back);
+  float aft=pos.z-mix(${axle.front},${axle.rear},back);
   float sprayLevel=pos.y-.23-aft*.145;
   vec2 splash=vec2(pos.z+pos.x*.63,sprayLevel);
   float mist=texture2D(droplets,splash*vec2(.084,.147)).b;
@@ -177,29 +174,22 @@ export function finish(probe,weather){
     name:'Laminated glass',transparent:true,side:T.DoubleSide,depthWrite:false,forceSinglePass:false,
     uniforms:{...uniforms},
     vertexShader:`
-      attribute float outerPane;
-      varying float exterior;
       varying vec3 lacquerPoint,glassNormal;
       void main(){
-        exterior=outerPane;
         glassNormal=normalize(transpose(mat3(viewMatrix))*normalMatrix*normal);
         vec4 p=modelMatrix*vec4(position,1.);
         lacquerPoint=p.xyz;
         gl_Position=projectionMatrix*viewMatrix*p;
       }`,
     fragmentShader:surface+`
-      varying float exterior;
       varying vec3 glassNormal;
       void main(){
-        if(exterior<.5)discard;
         vec3 V=normalize(cameraPosition-lacquerPoint);
         vec3 N=normalize(glassNormal);
         vec3 p=(bodyToLocal*vec4(lacquerPoint,1.)).xyz;
         vec3 localN=mat3(bodyToLocal)*N;
         float side=smoothstep(.26,.69,abs(localN.x));
-        // The B pillar separates the side door (z <= .507) from the
-        // fixed quarter light (z >= .604). Keep the hatch and driver clear.
-        float quarter=side*smoothstep(.514,.597,p.z);
+        float quarter=side*smoothstep(.529,.676,p.z);
         #ifdef FLIP_SIDED
           // A view through two windows also passes through the far pane.
           // Preserve its transmission without reflecting the same sky twice.
@@ -237,6 +227,12 @@ export function finish(probe,weather){
       shader.vertexShader='varying vec3 lacquerPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\nlacquerPoint=(modelMatrix*vec4(transformed,1.)).xyz;')
       shader.fragmentShader=surface+shader.fragmentShader
+        .replace('#include <map_fragment>',`
+          #ifdef USE_MAP
+            vec4 ink=texture2D(map,vMapUv);
+            diffuseColor.rgb=mix(diffuseColor.rgb,ink.rgb,ink.a);
+          #endif
+        `)
         .replace('#include <clearcoat_normal_fragment_maps>','#include <clearcoat_normal_fragment_maps>\n'+ripple)
         .replace('#include <lights_physical_fragment>',`
           #include <lights_physical_fragment>
@@ -249,17 +245,25 @@ export function finish(probe,weather){
     }
     return material
   }
-  function wheel(material,rubber){
-    // The GLB uses near-black, fully metallic rims. A satin anodised surface
-    // catches coloured light from the appropriate side of the current street.
-    material.metalness=rubber?0:.76
-    material.roughness=rubber?.82:.91
-    if(rubber){
-      material.color.setScalar(.72)
-      // Metalness is identically zero for the tyre. Do not allocate another
-      // UV varying for a texture that would just multiply that zero.
-      material.metalnessMap=null
+  function weave(material){
+    material.customProgramCacheKey=()=> 'carbon twill'
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.bodyToLocal=uniforms.bodyToLocal
+      shader.fragmentShader='uniform mat4 bodyToLocal;\n'+shader.fragmentShader
+        .replace('#include <roughnessmap_fragment>',`
+          #include <roughnessmap_fragment>
+          vec3 point=(bodyToLocal*vec4(cameraPosition-transpose(mat3(viewMatrix))*vViewPosition,1.)).xyz;
+          vec2 fiber=vec2(point.x+point.z*.73,point.y+point.z*.68)*139.;
+          float support=1.-smoothstep(.17,.62,max(fwidth(fiber.x),fwidth(fiber.y)));
+          float twill=sin(6.283*dot(fiber,vec2(.5,.5)))*sin(6.283*dot(fiber,vec2(-1.,1.)));
+          diffuseColor.rgb*=1.+.285*twill*support;
+          roughnessFactor+=.058*twill*support;
+        `)
     }
+  }
+  function wheel(material,rubber){
+    material.metalness=rubber?0:.78
+    material.roughness=rubber?.83:.368
     material.customProgramCacheKey=()=>rubber?'wheel-rubber':'wheel-gunmetal'
     material.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,uniforms)
@@ -267,7 +271,7 @@ export function finish(probe,weather){
       // space here to stay within the WebGL2 varying budget in tandem.
       shader.fragmentShader=surface.replace('varying vec3 lacquerPoint;','')+shader.fragmentShader
         .replace('#include <map_fragment>','#include <map_fragment>\n'+
-          (rubber?'diffuseColor.rgb+=vec3(.007);':'diffuseColor.rgb=diffuseColor.rgb*.82+vec3(.077,.071,.068);'))
+          (rubber?'diffuseColor.rgb+=vec3(.007);':'diffuseColor.rgb=diffuseColor.rgb*.93+vec3(.023,.019,.014);'))
         .replace('#include <opaque_fragment>',`
           vec3 lacquerPoint=cameraPosition-transpose(mat3(viewMatrix))*vViewPosition;
           vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
@@ -292,7 +296,7 @@ export function finish(probe,weather){
   return {
     paint:lacquer(0xebece8,.91,.218,.25),
     skirt:lacquer(0x15171c,.54,.354,.18),
-    glass,wheel,bodyToLocal:uniforms.bodyToLocal,
+    glass,wheel,weave,bodyToLocal:uniforms.bodyToLocal,
     update(pose,dt,car){
       inverse.copy(pose).invert()
       const exposure=Math.min(.018,.64*dt)

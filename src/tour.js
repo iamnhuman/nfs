@@ -1,6 +1,6 @@
 import {MathUtils,Vector2,Vector3} from 'three'
 import {confineCamera} from './camera.js'
-import {angleDiff,clamp} from './track.js'
+import {angleDiff,clamp,GRID} from './track.js'
 
 // A continuous, live lap. Markers are road distances, not timecodes. No
 // poses or driver inputs are stored here. Moving cameras ride a rail relative
@@ -8,34 +8,34 @@ import {angleDiff,clamp} from './track.js'
 // lens with it. Two cameras stay on the verge as the car passes their tripod.
 // Moving lenses: [azimuth, distance, height, vertical FOV, lead, aim Y, bias, roll].
 const moves=[
-  {at:0,name:'depot',from:[-1.01,5.28,.65,36.5,.12,.77,-.05,0],
-    to:[-.45,5.04,1.06,38,.2,.89,0,0],iris:.0045,focus:-1.08},
-  {at:18,name:'bonnet',from:[2.48,5.12,.78,34,-.07,.74,-.05,.01],
-    to:[2.98,4.76,.51,37,-.25,.64,-.11,-.012],iris:.0034,focus:-1.58},
-  {at:64,name:'daylight',from:[.55,5.13,1.22,43,.67,.99,.12,.022],
-    to:[.01,6.17,2.13,52,1.08,1.23,-.24,0]},
-  {at:172,name:'suspension',from:[.12,6.04,1.84,53,1.15,1.33,-.56,0],
-    to:[-.035,5.52,1.16,49,1.26,1.59,-.78,-.011]},
+  {at:0,name:'depot',from:[-1.01,5.48,.65,39.4,.12,.77,-.05,0],
+    to:[-.45,5.3,1.06,41,.2,.89,0,0],iris:.0045,focus:-1.08},
+  {at:18,name:'bonnet',from:[2.48,5.31,.78,36.7,-.07,.74,-.05,.01],
+    to:[2.98,4.98,.51,38.4,-.25,.64,-.11,-.012],iris:.0034,focus:-1.58},
+  {at:64,name:'daylight',from:[.55,5.37,1.22,45.3,.67,.99,.12,.022],
+    to:[.09,6.14,1.94,53,1.13,1.42,-.39,0]},
+  {at:GRID,name:'suspension',from:[.12,6.04,1.84,53,1.15,1.33,-.56,0],
+    to:[-.035,5.58,1.16,50.8,1.26,1.59,-.78,-.011]},
   {at:300,name:'landfall',from:[.051,6.91,1.33,49,1.32,2.08,-.78,-.017],
     to:[-.43,5.46,.68,55,.67,1.99,-.36,-.037]},
   {at:411,name:'quay',from:[-2.87,5.65,.67,34,.16,.79,-.14,.016],
     to:[-1.79,5.98,1.12,36,.13,.78,0,-.018],iris:.0026,focus:-1.08},
   {at:540,name:'crane',from:[-.79,7.1,2.01,44,.85,.82,.19,-.018],
     to:[.22,8.82,5.02,54,2.29,1.06,0,.022]},
-  {at:653,name:'switchback',fixed:[693,-7.95,1.31,18.3]},
+  {at:653,name:'switchback',fixed:[693,-7.95,1.31,18.91]},
   {at:732,name:'shops',from:[.22,6.26,2.3,53,1.29,1.21,-.28,-.015],
     to:[-.21,6.51,1.34,46,1.04,1.13,-.14,.012]},
   {at:881,name:'market',from:[1.72,6.1,.88,35,-.08,.83,.11,-.021],
     to:[2.76,5.08,.62,39,-.16,.7,.05,-.009],iris:.0025,focus:-1.23},
-  {at:1002,name:'promenade',from:[.95,5.38,.61,39,.11,.9,.15,.021],
-    to:[.061,5.8,1.91,46,.94,1.12,0,.006]},
+  {at:1002,name:'promenade',from:[.95,5.48,.61,40.5,.11,.9,.15,.021],
+    to:[.061,5.92,1.91,47.5,.94,1.12,0,.006]},
   {at:1132,name:'bay',from:[-2.93,6.81,3.23,40,-.21,.67,.32,0],
     to:[-2.29,5.09,.71,37,-.08,.73,.04,-.024],iris:.002,focus:-.89},
   {at:1241,name:'arches',from:[-.43,6.71,1.81,52,1.11,1.18,0,.016],
     to:[.32,5.75,.96,47,.82,1.29,.23,-.011]},
-  {at:1426,name:'flyby',fixed:[1460,8.17,1.85,18.7]},
+  {at:1426,name:'flyby',fixed:[1460,8.17,1.85,19.9]},
   {at:1493,name:'marina',from:[-1.63,5.81,.71,37,0,.72,.13,-.013],
-    to:[-2.84,4.93,1.07,37,-.23,.77,0,.01],iris:.0032,focus:-.97},
+    to:[-2.84,5.17,1.07,38.8,-.23,.77,0,.01],iris:.0032,focus:-.97},
   {at:1604,name:'hairpin',from:[.14,8,4.96,48,1.38,.6,.16,.019],
     to:[.86,6.15,1.61,42,.56,.83,.32,-.006]},
   {at:1720,name:'home',from:[-.42,6.42,2.14,51,1.48,1.03,.15,-.024],

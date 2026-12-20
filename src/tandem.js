@@ -1,3 +1,4 @@
+import {body} from './gt500.js'
 import {CarDynamics} from './dynamics.js'
 import {angleDiff,clamp} from './track.js'
 
@@ -10,11 +11,12 @@ export function gap(a,b,length){
 // release the contact, and exchange a damped normal impulse at equal mass.
 export function collide(a,b){
   const dx=b.x-a.x,dz=b.z-a.z
-  if(dx*dx+dz*dz>21)return 0
+  if(dx*dx+dz*dz>body.length**2+body.width**2)return 0
   const ac=Math.cos(a.heading),as=Math.sin(a.heading)
   const bc=Math.cos(b.heading),bs=Math.sin(b.heading)
   const cos=Math.abs(ac*bc+as*bs),sin=Math.abs(as*bc-ac*bs)
-  const width=.84*(1+cos)+2.09*sin,depth=2.09*(1+cos)+.84*sin
+  const width=body.halfWidth*(1+cos)+body.halfLength*sin
+  const depth=body.halfLength*(1+cos)+body.halfWidth*sin
   let overlap=Infinity,nx=0,nz=0
   function separate(x,z,span){
     const d=x*dx+z*dz
@@ -78,7 +80,12 @@ export class Tandem{
     const bend=Math.max(Math.abs(curve),Math.abs(angleDiff(track.at(p.m+51).heading,track.at(p.m+22).heading)))
     const maxSpeed=clamp(Math.sqrt(14*31/Math.max(bend,.09)),19.8,46)*(1-.064*rain)
     const pace=Math.max(0,player.speed+(12+.22*player.speed-lead)*.62)
-    const goal=Math.min(maxSpeed,pace)
+    // A closing car can take the inside line in the wet hairpin. Ease off
+    // the leader's speed cap before their two long noses overlap. This is
+    // still a pedal command, capped by the same lateral grip as the player.
+    const closing=lead>0?clamp((body.length+9-lead)/6,0,1):0
+    const escape=closing*clamp(player.speed-car.speed+.8,0,2.4)
+    const goal=Math.min(maxSpeed+escape,pace)
     input.steer=clamp(2.64*target,-1,1)
     input.throttle=clamp(.26+(goal-car.speed)*.75,0,1)
     input.brake=car.speed>.5?clamp((car.speed-goal-1.35)*.45,0,.84):0

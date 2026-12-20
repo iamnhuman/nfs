@@ -10,15 +10,26 @@ test('wet asphalt lengthens braking, the rear axle breaks away earlier',()=>{
     const car=new CarDynamics()
     const drive=(seconds,input)=>{for(let i=0;i<120*seconds;i++)car.step(1/120,input,wet)}
     drive(4,{throttle:1})
-    const start=car.z
-    drive(2.75,{brake:1})
-    const stopping=start-car.z
+    const launchSpeed=car.speed
+    // Equal time on the throttle now gives markedly different speeds. Use
+    // the same 100 km/h entry and stop sampling before S engages reverse.
+    const entry=100/3.6
+    assert.ok(launchSpeed>entry)
     car.reset()
-    drive(4,{throttle:1})
+    car.speed=entry
+    car.vz=-entry
+    for(let i=0;i<360&&car.speed>0;i++)car.step(1/120,{brake:1},wet)
+    assert.equal(car.speed,0)
+    assert.ok(car.gear>0)
+    const stopping=-car.z
+    car.reset()
+    car.speed=entry
+    car.vz=-entry
     drive(.65,{throttle:1,steer:.64})
-    return {stopping,slip:car.slip}
+    return {stopping,slip:car.slip,launchSpeed}
   }
   const dry=run(0),rain=run(1)
+  assert.ok(rain.launchSpeed<dry.launchSpeed)
   assert.ok(rain.stopping>dry.stopping+3)
   assert.ok(rain.slip>dry.slip+.07)
 })

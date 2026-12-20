@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {GRID} from '../../src/track.js'
 import {drive,step} from './driver.mjs'
 import {confineCamera} from '../../src/camera.js'
 import {landfall} from '../../src/harbour.js'
@@ -58,7 +59,7 @@ export function picture(mode,arg,fps){
       const cut=realStart||previous!==lens&&!(previous==='shaft'&&lens==='strait')
       previous=view=lens
       const wet=Number(sky===1)
-      const states=cache[wet]??=drive(track,wet,0,lap?2:0).states
+      const states=cache[wet]??=drive(track,wet,0,lap?2:0,lap?GRID:0).states
       shotTime=source+(t-from)*rate
       const sampled=sample(states,shotTime)
       Object.assign(car,sampled.car)
