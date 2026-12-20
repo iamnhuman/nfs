@@ -68,7 +68,7 @@ test('arch, drainage, pipework and platforms clear both barriers and leave real 
 
 test('diffuser assignment preserves solid windows, instance colours and fixture transforms',t=>{
   const scene=new T.Scene()
-  addDocks(scene,track,maps.shutter)
+  addDocks(scene,track,maps)
   addWaterside(scene,track,maps)
   addDepot(scene,maps)
   addGallery(scene,track,maps)

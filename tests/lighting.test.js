@@ -96,7 +96,7 @@ test('the volumetric cache spans the track, contains multiple occlusion levels a
 })
 test('shadow cache holds at rest, moves with the car and switches off at night',()=>{
   const scene=new T.Scene(),weather=new Conditions()
-  const light=lightWorld(scene,new T.Texture(),new T.Texture(),false,weather)
+  const light=lightWorld(scene,new T.Texture(),false,weather)
   const shadow=light.sunLight.shadow
   const car={...track.at(0)}
   light(car,0)

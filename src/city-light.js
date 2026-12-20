@@ -11,7 +11,8 @@ export function facadeLayout(root,emit){
     if(!o.isMesh||o.isInstancedMesh)return
     const g=o.geometry,{position,faceStyle}=g.attributes
     if(!faceStyle)return
-    const step=(a,b)=>1+Math.ceil(Math.round(a.distanceTo(b)*1000)/(spacing*1000))
+    const metres=o.userData.facadeSpacing||spacing
+    const step=(a,b)=>1+Math.ceil(Math.round(a.distanceTo(b)*1000)/(metres*1000))
     for(let i=0;i<position.count;i+=4){
       const kind=faceStyle.getX(i)
       if(!(kind>=0&&kind<8))continue

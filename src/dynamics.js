@@ -1,3 +1,5 @@
+import {axle} from './rolling.js'
+
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max))
 const damp = (current, target, rate, dt) =>
   current + (target - current) * (1 - Math.exp(-rate * dt))
@@ -132,7 +134,7 @@ export class CarDynamics {
     // Front wheels countersteer into the slide. Rear wheels can spin under power.
     const rack = Math.atan(2.6 * turn / Math.max(5.6, speed * speed / cornerLimit))
     this.steerAngle = clamp(rack - this.slip * 0.78, -0.64, 0.64)
-    this.wheelSpin = sign * next / 0.335 * (1 + 0.23 * this.drift * throttle) * (1 - handbrake)
+    this.wheelSpin = sign * next / axle.radius * (1 + 0.23 * this.drift * throttle) * (1 - handbrake)
     if (reverse) this.gear = -1
     else {
       this.gear = Math.max(1, this.gear)

@@ -4,11 +4,16 @@ import {
   PlaneGeometry, RedFormat, ShaderMaterial, DynamicDrawUsage, Vector3,
 } from 'three'
 
+import {axle,stopLamp} from './rolling.js'
+import {TireFlow,heatContact} from './plume.js'
+import {seeded} from './structure.js'
+
 const random = Math.random
 const saturate = x => Math.max(0, Math.min(1, x))
 
 // Warped value noise gives rolling puffs a broken, feathered edge.
 function smokeTexture() {
+  const random=seeded(68901)
   const size = 128
   const pixels = new Uint8Array(size * size)
   const grid = Float32Array.from({ length: 64 * 64 }, random)
@@ -39,14 +44,14 @@ function smokeTexture() {
   return texture
 }
 
-// Three draw calls. The circular buffers store initial conditions. The GPU
-// evaluates the trajectories and fading of every instance from its birth time.
+// The GPU integrates ballistic spray and sparks. The pressure solver supplies
+// current world positions for hot smoke through the same instance buffer.
 class Batch {
   constructor(scene, clock, capacity, vertex, fragment, order, texture) {
     this.capacity = capacity
     this.clock = clock
     this.track=order===1
-    this.limit=this.track?24:2.5
+    this.limit=this.track?24:order===2?3.45:2.5
     this.logSize=this.track?12288:order===2?3072:4608
     this.log=new Float32Array(this.logSize*12)
     this.selected=new Uint16Array(capacity)
@@ -101,13 +106,14 @@ class Batch {
     this.buffer.clearUpdateRanges()
   }
 
-  emit(life, x, y, z, w, vx, vy, vz, vw, p, q, r) {
+  emit(life, x, y, z, w, vx, vy, vz, vw, p, q, r, at=this.clock.value) {
     const data = this.buffer.array
     const i = this.head * 12
     data[i] = x; data[i+1] = y; data[i+2] = z; data[i+3] = w
     data[i+4] = vx; data[i+5] = vy; data[i+6] = vz; data[i+7] = vw
-    data[i+8] = p; data[i+9] = q; data[i+10] = r; data[i+11] = this.clock.value
+    data[i+8] = p; data[i+9] = q; data[i+10] = r; data[i+11] = at
     for(let j=0;j<12;j++)this.log[this.logIndex*12+j]=data[i+j]
+    this.born?.(this.head,this.logIndex)
     this.logIndex=(this.logIndex+1)%this.logSize
     this.count=Math.min(this.logSize,this.count+1)
     this.buffer.addUpdateRange(i, 12)
@@ -115,7 +121,7 @@ class Batch {
     this.head = (this.head + 1) % this.capacity
     const geometry = this.mesh.geometry
     geometry.instanceCount = Math.min(geometry.instanceCount + 1, this.capacity)
-    this.until = Math.max(this.until, this.clock.value + life)
+    this.until = Math.max(this.until, at + life)
     this.mesh.visible = true
   }
 
@@ -155,10 +161,13 @@ const puffVertex = `
   if (t >= 1.0) { gl_Position = vec4(2.,2.,2.,1.); return; }
   bool mist = a.w < 0.0;
   float spin = c.y + age * sin(5.7 * c.y);
-  vec3 pos = a.xyz + b.xyz * (1.0 - exp(-1.9 * age)) / 1.9;
-  pos.y += mist ? 0.04 : 0.32 * age;
-  pos.xz += vec2(sin(spin), cos(spin)) * age * 0.3;
-  float size = abs(a.w) * (1.0 + (mist ? 1.35 : 3.5) * sqrt(max(t,0.0)));
+  vec3 pos = a.xyz;
+  if(mist){
+    pos+=b.xyz*(1.-exp(-1.9*age))/1.9;
+    pos.y+=.04*age;
+    pos.xz+=vec2(sin(spin),cos(spin))*age*.3;
+  }
+  float size = abs(a.w) * (1.0 + (mist ? 1.35 : 4.27) * sqrt(max(t,0.0)));
   vec2 offset = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * position.xy * size;
   offset.y *= mist ? 0.35 : 0.81;
   vec4 eye = modelViewMatrix * vec4(pos, 1.0);
@@ -233,10 +242,12 @@ const trackFragment = `
 `
 
 export class TireEffects {
-  constructor(scene) {
+  constructor(scene,small=false,seed=713) {
     this.clock = { value: 0 }
     this.tracks = new Batch(scene, this.clock, 3072, trackVertex, trackFragment, 1)
-    this.clouds = new Batch(scene, this.clock, 320, puffVertex, puffFragment, 2, smokeTexture())
+    this.clouds = new Batch(scene, this.clock, 544, puffVertex, puffFragment, 2, smokeTexture())
+    this.flow=new TireFlow(this.clouds,small)
+    this.seed=seed
     this.streaks = new Batch(scene, this.clock, 256, streakVertex, streakFragment, 3)
     this.wheels = [{ side: -1 }, { side: 1 }]
     this.reset()
@@ -247,9 +258,13 @@ export class TireEffects {
     this.clock.value = 0
     this.tracks.reset()
     this.clouds.reset()
+    this.flow.reset()
+    this.smokeRandom=seeded(this.seed)
     this.streaks.reset()
     for (const wheel of this.wheels) {
       wheel.mark = false
+      wheel.temperature=24
+      wheel.load=wheel.slip=wheel.scrub=wheel.spin=wheel.rate=0
       wheel.smoke = wheel.drops = wheel.mist = wheel.length = 0
     }
   }
@@ -258,12 +273,14 @@ export class TireEffects {
     this.liveTime??=this.clock.value
     this.clock.value=this.liveTime-seconds
     for(const batch of [this.tracks,this.clouds,this.streaks])batch.seek()
+    this.flow.present(this.clock.value,true)
   }
 
   resume(){
     if(this.liveTime==null)return
     this.clock.value=this.liveTime;this.liveTime=null
     for(const batch of [this.tracks,this.clouds,this.streaks])batch.resume()
+    this.flow.present(this.clock.value,false)
   }
 
   impact(x, z, vx, vz, impactSpeedMps) {
@@ -279,7 +296,8 @@ export class TireEffects {
     }
   }
 
-  update(car, input, dt, weather) {
+  update(car, input, dt, weather,road) {
+    if(dt<=0)return
     this.clock.value += dt
     if(weather){
       const daylight=weather.day*(1-.71*weather.shelter)
@@ -296,12 +314,14 @@ export class TireEffects {
     const skid = Math.max(car.drift, (input.handbrake || 0) * rolling * 0.74)
     const width = 0.098 + 0.046 * skid
     const nx = width * Math.cos(travel), nz = -width * Math.sin(travel)
-    const tail = input.brake || input.handbrake ? 1 : 0.28
-    const step = Math.min(dt, 0.08)
+    const tail=.28+.72*stopLamp(car,input)
+    const step = Math.min(dt, 0.092)
+    const wetFilm=weather?saturate(.28*weather.wetness+.72*weather.rain)*(1-.92*weather.shelter):0
+    const rand=this.smokeRandom
     for (const wheel of this.wheels) {
       const side = wheel.side
-      const x = car.x + sin * 1.164 + cos * side * 0.71
-      const z = car.z + cos * 1.164 - sin * side * 0.71
+      const x = car.x + sin*axle.rear+cos*side*axle.halfTrack
+      const z = car.z + cos*axle.rear-sin*side*axle.halfTrack
       const distance = wheel.mark ? Math.hypot(x - wheel.x, z - wheel.z) : 0
       if (skid < 0.09) wheel.mark = false
       else if (!wheel.mark || distance > 0.32) {
@@ -313,18 +333,36 @@ export class TireEffects {
         Object.assign(wheel, { mark: true, x, z, nx, nz })
       }
 
-      const wheelSlip = Math.abs(car.wheelSpin * 0.335 - car.speed)
-      const smoke = skid * (0.72 + 0.28 * saturate(wheelSlip / 5)) * (1-.39 * wet)
-      wheel.smoke += step * smoke * Math.min(57, 20 + car.speed)
+      const smoke=heatContact(wheel,car,sin,cos,dt,wetFilm)
+      wheel.rate=Math.min(62,(23+car.speed*1.08)*smoke)
+      wheel.smoke+=step*wheel.rate
+      const vxWheel=car.vx+car.yawRate*(z-car.z),vzWheel=car.vz-car.yawRate*(x-car.x)
+      while(wheel.smoke>=1){
+        wheel.smoke--
+        const offset=wheel.smoke/wheel.rate
+        const born=this.clock.value-offset
+        const lateral=side*(.84+rand()*1.14)-.14*wheel.scrub
+        const speed=.13*wheel.spin+.43+rand()*.56
+        const carry=.16+.17*rand()
+        const vx=vxWheel*carry+sin*speed+cos*lateral
+        const vz=vzWheel*carry+cos*speed-sin*lateral
+        const size=(.76+rand()*.39)*(.79+.29*smoke)
+        const life=(2.09+rand()*.93)*(1-.16*wetFilm)
+        // Interpolate the two tyre contact paths independently within this
+        // frame, including angular velocity during a fast change of lock.
+        const px=x-vxWheel*offset+sin*.094+cos*side*.058
+        const pz=z-vzWheel*offset+cos*.094-sin*side*.058
+        this.clouds.emit(life,px,.115+rand()*.067,pz,size,vx,.46+rand()*.74,vz,
+          life,.56*smoke,rand()*6.283,tail,born)
+      }
       wheel.mist += step * 22 * wet
       wheel.drops += step * 105 * wet
-      while (wheel.smoke >= 1 || wheel.mist >= 1 || wheel.drops >= 1) {
+      while (wheel.mist >= 1 || wheel.drops >= 1) {
         // Scatter births over the frame's travel to avoid gaps at low frame rates.
         const offset = random() * step
         const px = x - car.vx * offset
         const pz = z - car.vz * offset
         const droplet = wheel.drops >= 1
-        const mist = !droplet && wheel.mist >= 1
         const spread = side * (random() + 0.2) * (droplet ? 2.4 : 1.35)
         const carry = droplet ? 0.28 + random() * 0.53 : 0.12 + random() * 0.22
         const vx = car.vx * carry + cos * spread
@@ -335,15 +373,13 @@ export class TireEffects {
           this.streaks.emit(life, px, 0.09, pz, -0.014, vx, random()*2.1, vz,
             life, wet * 0.44, 0.006 + random() * 0.009, 0)
         } else {
-          if (mist) wheel.mist--
-          else wheel.smoke--
-          const life = mist ? 0.25 + random() * 0.24 : 1.6 + random() * 0.85
-          const size = (mist ? -0.82 : 0.64) * (0.84 + random() * 0.62)
-          const alpha = mist ? 0.18 * wet : 0.38 * smoke
-          this.clouds.emit(life, px, mist ? 0.12 : 0.24, pz, size, vx, random(), vz,
-            life, alpha, random() * 6.28, tail)
+          wheel.mist--
+          const life=.25+random()*.24
+          this.clouds.emit(life,px,.12,pz,-.82*(.84+random()*.62),vx,random(),vz,
+            life,.18*wet,random()*6.28,tail,this.clock.value-offset)
         }
       }
     }
+    this.flow.advance(this.clock.value,car,weather,road)
   }
 }

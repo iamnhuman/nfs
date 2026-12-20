@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {estuary,marineHaze} from './estuary.js';
 
 // Quayside coordinates in metres, with the bridge deck as the vertical datum.
 const quay = -4.5;
@@ -114,9 +115,11 @@ function haloTexture() {
   return map;
 }
 
-export function addDocks(scene, _track, shutterTexture) {
+export function addDocks(scene, _track, maps, weather) {
+  const shutterTexture = maps.shutter;
   const group = new THREE.Group();
   group.name = 'Port';
+  const waterfront = estuary(group, maps, weather);
   const random = seeded(971);
   const batches = [];
   const cube = new THREE.BoxGeometry(1, 1, 1);
@@ -124,7 +127,9 @@ export function addDocks(scene, _track, shutterTexture) {
   const sheet = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const metal = new THREE.MeshStandardMaterial({ roughness: .64, metalness: .28 });
   const painted = new THREE.MeshStandardMaterial({ map: shutterTexture, roughness: .7, metalness: .19 });
-  painted.color.setRGB(3.15, 3.15, 3.15);
+  painted.color.setRGB(1.74, 1.83, 1.85);
+  marineHaze(metal);
+  marineHaze(painted);
   const unlit = new THREE.MeshBasicMaterial();
   const pool = new THREE.MeshBasicMaterial({
     map: haloTexture(), transparent: true, depthWrite: false,
@@ -325,10 +330,8 @@ export function addDocks(scene, _track, shutterTexture) {
     box(steel, x, roof, z, w + 1.5, 1, d + 1.4);
     box(trim, x, roof - 1.1, z, w + .24, .94, d + .24);
     for (const s of [-1, 1]) {
-      box(glass, x, roof - 3.2, z + s * d / 2, w - 2, 2.25, .25);
-      for (let r = -w / 2 + 3; r < w / 2 - 1; r += 4.2) {
-        box(alloy, x + r, roof - 3.2, z + s * d / 2, .2, 2.36, .42);
-      }
+      const material = x < 0 ? 2 : x < 300 ? 0 : 1;
+      waterfront.elevation(x, quay, z + s * (d / 2 + .19), w, h - 1.58, s, material);
       for (let p = -d / 2 + 4; p < d / 2 - 3; p += 9) {
         const edge = x + s * w / 2;
         clad(0x525d63, edge, quay + 2.5, z + p, .28, 5, 6.7);
@@ -585,6 +588,7 @@ export function addDocks(scene, _track, shutterTexture) {
 
   loadingTerminal();
   tankTerminal();
+  waterfront.complete();
   station();
   for (const { name, geometry, material, matrices, colors } of batches) {
     if (!matrices.length) continue;

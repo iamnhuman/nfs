@@ -26,7 +26,10 @@ test('sharing metadata is in the first response and uses a public JPEG with the 
   assert.equal(tags['twitter:image'],tags['og:image'])
   const img=tags['og:image']
   assert.ok(img.startsWith(site+'public/'))
-  const filename=img.slice(site.length)
+  assert.equal(tags['og:image:secure_url'],img)
+  const filename=new URL(img).pathname.slice(new URL(site).pathname.length)
+  const version=createHash('sha256').update(readFileSync(filename)).digest('hex').slice(0,12)
+  assert.equal(new URL(img).searchParams.get('v'),version)
   assert.ok(statSync(filename).size<512*1024)
   const pic=await loadImage(readFileSync(filename))
   assert.equal(pic.width,Number(tags['og:image:width']))

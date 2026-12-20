@@ -1,19 +1,20 @@
 // Render the link artwork from the game with a separately framed virtual lens.
 // The small JPEG is a site asset. It is never sampled by the game's shaders.
 import {createCanvas,ImageData,GlobalFonts} from '@napi-rs/canvas'
-import {writeFileSync} from 'node:fs'
+import {readFileSync,writeFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {offscreen} from './offscreen.mjs'
 import {picture} from './picture.mjs'
 
 const arg=(k,f)=>process.argv.find(s=>s.startsWith('--'+k+'='))?.split('=')[1]??f
 const draft=process.argv.includes('--draft')
-const time=+arg('time',15.24),fps=60,lead=36,scale=draft?1:3
+const time=+arg('time',15.21),fps=60,lead=36,scale=draft?1:3
 const w=1200*scale,h=630*scale
 const director=picture('feature',(k,f)=>k==='start'?time-lead/fps:f,fps)
 const project=director.place
 director.place=function(camera,car,track){
   project.call(this,camera,car,track)
-  const radius=+arg('radius',.718),sx=+arg('sx',.079),sy=+arg('sy',-.05)
+  const radius=+arg('radius',.718),sx=+arg('sx',.044),sy=+arg('sy',-.086)
   camera.position.x=car.x+(camera.position.x-car.x)*radius
   camera.position.y+=+arg('lift',.028)
   camera.position.z=car.z+(camera.position.z-car.z)*radius
@@ -60,4 +61,10 @@ ctx.fillText('86',51+ctx.measureText('BAYSIDE').width,0)
 const output=draft?'.cache/cinema/poster.jpg':'public/bayside-86.jpg'
 const jpg=result.toBuffer('image/jpeg',94)
 writeFileSync(output,jpg)
+if(!draft){
+  // Tell link crawlers when the artwork changes while keeping old links valid.
+  const version=createHash('sha256').update(jpg).digest('hex').slice(0,12)
+  const html=readFileSync('web/index.html','utf8')
+  writeFileSync('web/index.html',html.replace(/bayside-86\.jpg(?:\?v=[\da-f]+)?/g,'bayside-86.jpg?v='+version))
+}
 console.log(output,jpg.length)

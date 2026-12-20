@@ -93,9 +93,11 @@ test('full engine, train, partner, cabin and collision graph drives finite audio
     const beforeEvent=ctx.sources.length
     audio.bellow(.84);audio.collapse(.87)
     assert.equal(ctx.sources.length,beforeEvent+17)
+    audio.footfall(.86)
+    assert.equal(ctx.sources.length,beforeEvent+20)
     audio.setMuted(true)
-    audio.bellow(.77);audio.collapse(.74)
-    assert.equal(ctx.sources.length,beforeEvent+17)
+    audio.bellow(.77);audio.collapse(.74);audio.footfall(.86)
+    assert.equal(ctx.sources.length,beforeEvent+20)
   }
 })
 

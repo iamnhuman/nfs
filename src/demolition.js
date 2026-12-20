@@ -108,7 +108,8 @@ function flow(){
   return t
 }
 function billows(root,ev,weather,texture,rand,small){
-  const count=small?36:65
+  const stomp=ev.land!=null
+  const count=stomp?(small?12:24):(small?36:65)
   const geometry=new T.PlaneGeometry(2,2)
   const heat=new T.InstancedBufferAttribute(new Float32Array(3*count),3).setUsage(T.DynamicDrawUsage)
   geometry.setAttribute('plume',heat)
@@ -174,12 +175,24 @@ function billows(root,ev,weather,texture,rand,small){
   const clouds=new T.InstancedMesh(geometry,material,count)
   clouds.instanceMatrix.setUsage(T.DynamicDrawUsage)
   clouds.boundingSphere=new T.Sphere(new T.Vector3(0,48,0),134)
-  clouds.name='Rolling dust'
+  clouds.name=stomp?'Quay footfall':'Rolling dust'
   clouds.renderOrder=2
   root.add(clouds)
   const feeds=[]
   for(let i=0;i<count;i++){
     const a=rand()*Math.PI*2
+    if(stomp){
+      // A low pressure front runs out from the heel. The higher, slower
+      // grit follows in its wake. Both are evaluated in event time.
+      const theta=(i+rand())*Math.PI*2/count
+      const jet=6+rand()*7
+      feeds.push({
+        fire:false,base:true,delay:rand()*.21,life:2.6+rand()*1.62,
+        x:Math.cos(theta)*jet,z:Math.sin(theta)*jet,seed:rand()*4.25,
+        r:5.9+rand()*6.58,y:-3.14,vy:1.47+rand()*3.18
+      })
+      continue
+    }
     const fire=i>=count*.7
     const base=i%2===0&&!fire
     const jet=(base?7:fire?2:4)+rand()*8
@@ -194,7 +207,7 @@ function billows(root,ev,weather,texture,rand,small){
   feeds.sort((a,b)=>a.z-b.z)
   const transform=new T.Matrix4()
   return function updateClouds(a){
-    clouds.visible=a>0&&a<16
+    clouds.visible=a>0&&a<(stomp?4.44:16)
     if(!clouds.visible)return
     let n=0
     material.uniforms.t.value=a
@@ -202,7 +215,7 @@ function billows(root,ev,weather,texture,rand,small){
       const dt=a-f.delay
       if(dt<=0||dt>=f.life)continue
       const progress=dt/f.life
-      const growth=1-Math.exp(-dt*(f.fire?4.4:1.39))
+      const growth=1-Math.exp(-dt*(stomp?3.34:f.fire?4.4:1.39))
       const push=1-Math.exp(-dt*1.28)
       const fall=f.base?0:Math.min(25,f.delay*f.delay*16)
       const lift=f.vy*dt*(.8+.3*progress)
@@ -212,7 +225,9 @@ function billows(root,ev,weather,texture,rand,small){
         f.x*(.51+1.41*push)+dt*3.72+Math.sin(f.seed+dt*1.39)*dt,
         f.y+lift-fall,f.z*(.66+push)+dt*.86+2.8)
       clouds.setMatrixAt(n,transform)
-      heat.setXYZ(n,(f.fire?1:.14)*(1-smooth(progress,.11,.79)),fade*(f.fire?.92:.72),f.seed)
+      // Rain binds most of the loose surface dust on the quay.
+      const alpha=stomp?.47*(1-.76*weather.rain):f.fire?.92:.72
+      heat.setXYZ(n,stomp?0:(f.fire?1:.14)*(1-smooth(progress,.11,.79)),fade*alpha,f.seed)
       n++
     }
     clouds.count=n
@@ -267,7 +282,7 @@ function fragments(root,ev,rand,small){
   }
 }
 
-export function breakwaters(scene,events,material,weather,small){
+export function breakwaters(scene,events,material,weather,small,steps=[]){
   const volume=flow()
   const rebuild=events.map(ev=>{
     const rand=seeded(817+ev.side)
@@ -286,5 +301,13 @@ export function breakwaters(scene,events,material,weather,small){
       updateTower(a);updateClouds(a);updateFragments(a)
     }
   })
+  for(const step of steps){
+    const root=new T.Group()
+    root.position.set(step.x,0,step.z+2.2)
+    scene.add(root)
+    const flash=events.find(e=>e.side===step.side).flash
+    const clouds=billows(root,{land:step.land,flash},weather,volume,seeded(126+step.x),small)
+    rebuild.push(t=>clouds(t-step.land))
+  }
   return t=>{for(const update of rebuild)update(t)}
 }

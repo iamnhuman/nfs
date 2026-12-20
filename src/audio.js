@@ -213,6 +213,14 @@ export class DriveAudio {
     this.burst(t + 0.04, 3800, 850, 0.4, 0.57 * force)
   }
 
+  footfall(volume) {
+    if(!this.ctx||this.paused||this.muted)return
+    const t=this.ctx.currentTime
+    this.burst(t,76,32,1.34,.27*volume,true)
+    this.burst(t+.024,206,49,1.73,1.79*volume)
+    this.burst(t+.061,510,109,.43,.55*volume)
+  }
+
   bellow(volume) {
     if (!this.ctx || this.paused || this.muted) return
     const t = this.ctx.currentTime

@@ -6,7 +6,7 @@ import {cockpit} from './cockpit.js'
 import {Conditions} from './conditions.js'
 import {beamPower,headlampCone,headlampIntensity} from './bounce.js'
 import {hallWeight} from './depot.js'
-import {frontRate} from './rolling.js'
+import {frontRate,stopLamp} from './rolling.js'
 
 function plate(partner){
   const c=document.createElement('canvas')
@@ -206,7 +206,7 @@ export function tuneCar(scene,model,probe,weather=new Conditions(),partner=false
         if(playback)axle.rotation.x=i>1?car.rearRotation:car.frontRotation
         else axle.rotation.x-=dt*(i>1?car.wheelSpin:frontRate(car))
       }
-      brake.value=Math.max(input.handbrake,input.brake*(car.gear>0?1:0))
+      brake.value=stopLamp(car,input)
       reverse.value=car.gear<0?1:0
       for(const tail of tails)tail.material.opacity=.34+brake.value*.65
       if(!playback){

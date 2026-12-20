@@ -269,6 +269,7 @@ export class IrradianceField {
       lights=lights.replace('getDirectionalLightInfo( directionalLight, directLight );',`
         getDirectionalLightInfo( directionalLight, directLight );
         directLight.color *= mix(1.,luminaire.a,smoothstep(22.,43.,length(vViewPosition))*useBake);
+        ${type==='road'?'directLight.color *= sunThroughSmoke();':''}
       `)
     }
     if(selfLight){

@@ -73,7 +73,7 @@ async function assets(renderer) {
     cracks:'asphalt_02_diff_1k',concrete:'cracked_concrete_wall_diff_1k',
     concreteNormal:'cracked_concrete_wall_nor_gl_1k',shutter:'painted_metal_shutter_diff_1k',
     shed:'shed-diff.png',shops:'shops-diff.png',office:'office-diff.png',homes:'homes-diff.png',quay:'quay-diff.png',
-    chitin:'chitin-diff.png',bridge:'salt-diff.png',leaves:'quay-leaves-diff.png'
+    hide:'saurian-diff.jpg',freight:'freight-diff.jpg',bridge:'salt-diff.png',leaves:'quay-leaves-diff.png'
   }
   let done=0
   function tick(r){get('progress').style.transform='scaleX('+(++done/(Object.keys(names).length+8))+')';return r}
@@ -129,18 +129,19 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const weather=new Conditions(demo==='lap'?2:demo==='cinema'?0:preferredClimate)
   const bounce=new HeadlampBounce(track,small)
   const field=new IrradianceField(irradiance,track.length,maps,bounce.lights)
-  const illuminate=lightWorld(scene,hdr,maps.normal,small,weather)
+  const illuminate=lightWorld(scene,hdr,small,weather)
   // Three's built-in PMREM filter allocates renderable half floats. Devices
   // without that capability keep the explicit sky, SH and local captures.
   if(type===T.UnsignedByteType)scene.environment=null
-  const road=makeRoad(scene,track,maps,weather)
+  const mist=new TireVolume(small)
+  const road=makeRoad(scene,track,maps,weather,mist)
   road.mirror.texture.type=type
   const probe=reflectionProbe(renderer,scene,road.road,small,type,field,weather)
   buildHighway(scene,track,maps)
   const strikes=targets(),encounter=new HarbourClock(prefs.leviathan)
   const skyline=addSkyline(scene,weather,{...maps,hdr,cityLight,
     energy:field.uniforms.energy,useBake:field.uniforms.useBake},strikes)
-  addDocks(scene,track,maps.shutter)
+  addDocks(scene,track,maps,weather)
   addDepot(scene,maps)
   addWaterside(scene,track,maps,weather)
   addGallery(scene,track,maps)
@@ -151,6 +152,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const cull=distanceFilter(scene)
   const harbour=addHarbour(scene,weather,maps,strikes,skyline.children[0].material,small)
   const animateTrain=commuter(scene)
+  illuminate.tide.bind(camera,type)
   // Clone the unmodified node hierarchy before detaching the wheel groups.
   // Vertex buffers and images are shared. Mutable materials stay independent.
   const partnerModel=model.clone(true)
@@ -161,9 +163,8 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   field.apply(scene)
   field.apply(road.road,'road')
   field.apply(toyota.rig,'vehicle')
-  const particles=new TireEffects(scene)
+  const particles=new TireEffects(scene,small)
   const airParticles=weatherEffects(scene,camera,small,volume,illuminate.sunLight)
-  const mist=new TireVolume(small)
   const lens=film(renderer,small,type,weather,illuminate.sunLight,volume,mist)
   const spawn=track.at(0)
   let started=false,paused=false,clean=false,refresh=true,renderOnce=true,refining=false
@@ -200,7 +201,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       partnerLight=new IrradianceField(irradiance,track.length,maps,bounce.lights)
       partnerLight.uniforms.useBake=field.uniforms.useBake
       partnerLight.apply(partner.rig,'vehicle')
-      partnerTires=new TireEffects(scene)
+      partnerTires=new TireEffects(scene,small,8201)
     }
     tandem.active=on
     tandem.reset(car,cursor)
@@ -232,6 +233,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       road.mirror.samples=mirror.samples
     }
     road.mirror.setSize(mirror.w,mirror.h)
+    illuminate.tide.resize(w,h,fine)
     get('qualityLabel').textContent=presets[quality]
     renderOnce=true
   }
@@ -503,10 +505,11 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     if(tandem.active){
       const other=tandem.car
       partnerLight.energy.copy(field.energy)
-      partnerLight.sampleBody(other,track.nearest(other.x,other.z))
+      const otherCursor=track.nearest(other.x,other.z)
+      partnerLight.sampleBody(other,otherCursor)
       partner.update(other,tandem.input,dt)
       if(!replay.active){
-        partnerTires.update(other,tandem.input,dt,weather)
+        partnerTires.update(other,tandem.input,dt,weather,otherCursor)
         hud.pair(tandem)
       }
     }
@@ -515,8 +518,8 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
         particles.rewind(replay.end-elapsed)
         if(tandem.active)partnerTires.rewind(replay.end-elapsed)
       }
-    }else particles.update(car,input,dt,weather)
-    if(!frozen||renderOnce)mist.update(car,particles,tandem.active?partnerTires:null,tandem.car)
+    }else particles.update(car,input,dt,weather,cursor)
+    if(!frozen||renderOnce)mist.update(car,particles,tandem.active?partnerTires:null,tandem.car,input,tandem.input)
     airParticles(car,elapsed,weather)
     road.update(car,input,elapsed,tandem)
     const liveCamera=tour&&!photo.active&&!replay.active&&!input.back?tour:null

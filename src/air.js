@@ -27,6 +27,44 @@ function noise(){
   return t
 }
 
+// A compact periodic field of folded eddies. The first channel erodes
+// density, the others move samples inside the macroscopic parcel field.
+// Precompute once rather than evaluating five octaves at every march step.
+let turbulent
+function vortices(){
+  if(turbulent)return turbulent
+  const rand=seeded(2104),n=64,values=new Float32Array(n**3)
+  for(const [k,gain] of [[4,.49],[8,.36],[16,.265],[32,.161],[64,.099]]){
+    const field=Float32Array.from({length:k**3},()=>rand()-.5)
+    const curve=i=>i*i*(3-2*i)
+    for(let z=0,j=0;z<n;z++){
+      const zz=z*k/n,p=Math.floor(zz),a=p*k*k,b=(p+1)%k*k*k,f=curve(zz-p)
+      for(let y=0;y<n;y++){
+        const yy=y*k/n,q=Math.floor(yy),c=q*k,d=(q+1)%k*k,g=curve(yy-q)
+        for(let x=0;x<n;x++,j++){
+          const xx=x*k/n,l=Math.floor(xx),r=(l+1)%k,h=curve(xx-l)
+          const u=(field[a+c+l]*(1-h)+field[a+c+r]*h)*(1-g)+(field[a+d+l]*(1-h)+field[a+d+r]*h)*g
+          const v=(field[b+c+l]*(1-h)+field[b+c+r]*h)*(1-g)+(field[b+d+l]*(1-h)+field[b+d+r]*h)*g
+          values[j]+=gain*(u*(1-f)+v*f)
+        }
+      }
+    }
+  }
+  const bytes=new Uint8Array(4*values.length)
+  for(let z=0,i=0;z<n;z++)for(let y=0;y<n;y++)for(let x=0;x<n;x++,i++){
+    const encode=f=>Math.min(255,Math.max(0,Math.round(127.5+377*f)))
+    bytes[4*i]=encode(values[i])
+    bytes[4*i+1]=encode(values[(i+97311)%values.length])
+    bytes[4*i+2]=encode(values[z+n*(x+n*y)])
+    bytes[4*i+3]=encode(values[(y+n*(z+n*x)+67191)%values.length])
+  }
+  const t=new T.Data3DTexture(bytes,n,n,n)
+  t.wrapS=t.wrapT=t.wrapR=T.RepeatWrapping
+  t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter
+  t.needsUpdate=true
+  return turbulent=t
+}
+
 // Avoid bright veils around the silhouette. Use the same depth samples the
 // neighbouring low-resolution pixels used to terminate their rays.
 export const upsample=`
@@ -58,7 +96,7 @@ const shader=`
   #include <packing>
   precision highp sampler3D;
   uniform sampler3D scatterVolume,noiseTex;
-  uniform sampler3D wheelMist;
+  uniform sampler3D wheelMist,eddyTex;
   uniform bool mistActive;
   uniform vec3 mistOrigin;
   uniform vec4 secondMotor;
@@ -147,11 +185,37 @@ const shader=`
         if(all(lessThan(abs(uvw-.5),vec3(.5)))){
           float sigma=textureLod(wheelMist,uvw,0.).r*4.;
           if(sigma>.001){
-            float detail=textureLod(noiseTex,p*.384+vec3(.0,-.39*time,time*.23),0.).r;
-            sigma*=smoothstep(.64,1.94,travel)*(.44+1.12*detail);
+            // Coherent eddies ride the buoyant smoke. Broad clumps survive
+            // the downsampled light pass even when the sun is behind them.
+            vec3 flow=p-vec3(.76,.88,.213)*time;
+            float plumeLod=clamp(log2(max(.5,stepLen*4.5)),.0,2.65);
+            vec4 eddy=textureLod(eddyTex,flow*.176,plumeLod);
+            vec3 curl=eddy.yzw-.5;
+            float billow=textureLod(eddyTex,flow.zyx*.319+curl*.185,plumeLod+.34).r;
+            float strength=smoothstep(.066,.68,p.y);
+            vec3 fold=curl*vec3(.023,.109,.023)*strength;
+            float wisps=textureLod(wheelMist,uvw+fold,.0).r*4.;
+            // A denser core survives the wind. Stretch the perimeter into
+            // thin breaks instead of modulating the entire plume equally.
+            float cloud=.57*eddy.x+.43*billow;
+            float edge=smoothstep(.238,.738,cloud);
+            float continuity=smoothstep(.27,1.37,sigma);
+            float erosion=mix(.058,1.91,edge);
+            sigma=mix(sigma,wisps,.78)*smoothstep(.69,2.26,travel)*
+              mix(erosion,.79+.47*cloud,continuity);
+            vec3 ds=sun/vec3(32.,6.,32.);
+            float optical=textureLod(wheelMist,uvw+.36*ds,0.).r*1.68+
+              textureLod(wheelMist,uvw+.92*ds,0.).r*2.72+
+              textureLod(wheelMist,uvw+1.91*ds,0.).r*5.36;
+            float ceiling=textureLod(wheelMist,uvw+vec3(.0,.125,.0),0.).r;
+            // Break up the shadow at the same scale as the illuminated rim.
+            float shadow=exp(-min(6.,optical*(.47+1.17*edge)));
             float brake=taillights(p,motor)*rearPower.x;
             if(rearPower.y>.0)brake+=taillights(p,secondMotor)*rearPower.y;
-            vec3 light=incident-key*solar+smokeKey*solar+vec3(1.36,.035,.006)*brake;
+            // Collimated sunlight is attenuated by the intervening smoke.
+            // Keep a diffuse term in shadow, plus red scatter near the lamps.
+            vec3 diffuse=(incident-key*solar+ground*vec3(.39,.51,.66))*exp(-1.94*ceiling);
+            vec3 light=diffuse+smokeKey*solar*mix(.12,1.,shadow)+vec3(1.57,.047,.011)*brake;
             incident=mix(incident,light,sigma/(sigma+density));
             density+=sigma;
           }
@@ -169,7 +233,7 @@ export function atmosphere(type,weather,key,depth,volume,mist){
   const result=new T.WebGLRenderTarget(2,2,{type,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
   const scene=new T.Scene()
   const u={
-    depthTex:{value:depth},scatterVolume:{value:volume},noiseTex:{value:noise()},
+    eddyTex:{value:vortices()},depthTex:{value:depth},scatterVolume:{value:volume},noiseTex:{value:noise()},
     sunDepth:{value:null},sunMatrix:{value:key.shadow.matrix},eye:{value:new T.Vector3()},
     sun:{value:sun},origin:{value:new T.Vector3(...AIR.base)},extent:{value:new T.Vector3(...AIR.span)},
     rayBasis:{value:new T.Matrix4()},motor:{value:new T.Vector4()},electric:{value:1},

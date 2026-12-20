@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { stopLamp } from './rolling.js'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { HALF_WIDTH,gantries } from './track.js'
 import { Conditions } from './conditions.js'
@@ -32,7 +33,7 @@ function ribbon(track) {
   return geo
 }
 
-export function makeRoad(scene,track,maps,weather=new Conditions()) {
+export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
   const road = new Reflector(ribbon(track), {textureWidth:768,textureHeight:432,multisample:0,clipBias:.001})
   road.rotation.x = -Math.PI/2
   road.receiveShadow = true
@@ -66,6 +67,9 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
     Object.assign(shader.uniforms,{
       textureMatrix,mirrorTex:tDiffuse,oldTar:{value:maps.cracks},pose:{value:pose},brake,clock,focalScale,
       climate:weather.uniform,
+      plumeShadow:{value:mist?.shadow.texture??null},
+      mistOrigin:mist?.uniforms.mistOrigin??{value:new T.Vector3()},
+      mistActive:mist?.uniforms.mistActive??{value:false},
       partnerPose:{value:partnerPose},partnerState:{value:partnerState},
     })
     shader.vertexShader = `
@@ -81,7 +85,9 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
     `)
     shader.fragmentShader = `
       uniform sampler2D mirrorTex;
-      uniform sampler2D oldTar;
+      uniform sampler2D oldTar,plumeShadow;
+      uniform bool mistActive;
+      uniform vec3 mistOrigin;
       uniform vec4 pose;
       uniform vec4 partnerPose;
       uniform vec2 partnerState;
@@ -90,6 +96,15 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
       varying vec4 projMirror;
       varying vec2 lane;
       varying vec2 roadXZ;
+      float sunThroughSmoke(){
+        if(!mistActive||climate.w<.001)return 1.;
+        vec2 uv=(roadXZ-mistOrigin.xz+vec2(16.,0.))/48.;
+        vec2 d=.5-abs(uv-.5);
+        float edge=min(d.x,d.y);
+        if(edge<=0.)return 1.;
+        float tau=textureLod(plumeShadow,uv,0.).r*(255./48.);
+        return mix(1.,exp(-tau),smoothstep(0.,.048,edge));
+      }
       float stripe(float d, float width, float pixel) {
         // Difference of two integrated edges. In the distance a narrow
         // marking loses contrast in proportion to its projected area.
@@ -296,12 +311,12 @@ export function makeRoad(scene,track,maps,weather=new Conditions()) {
   return {road,mirror,update(car,input,time=0,tandem){
     clock.value=time
     pose.set(car.x,car.z,Math.cos(car.heading),-Math.sin(car.heading))
-    brake.value = Math.max(input.handbrake,input.brake)
+    brake.value=stopLamp(car,input)
     partnerState.x=tandem?.active?1:0
     if(tandem?.active){
       const other=tandem.car
       partnerPose.set(other.x,other.z,Math.cos(other.heading),-Math.sin(other.heading))
-      partnerState.y=Math.max(tandem.input.handbrake,tandem.input.brake)
+      partnerState.y=stopLamp(other,tandem.input)
     }
   }}
 }

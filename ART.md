@@ -1,6 +1,6 @@
 # Фактуры Bayside 86
 
-Все восемь исходных изображений созданы встроенным инструментом ImageGen для этой игры. Генерация выполнялась по тексту. Все изображения используются внутри сцены как текстуры. Размер каждого PNG составляет 1254 × 1254. Надписи мелким шрифтом в коллажах служат декором.
+Все девять изображений созданы по тексту в ImageGen для Bayside 86. Каждое используется как фактура трёхмерной геометрии. Размер исходных карт составляет 1254 × 1254 пикселя. Фасады грузовых причалов и чешуя экспортированы через sips в JPEG с качеством 96, остальные карты хранятся в PNG. Мелкие надписи на коллажах служат декором.
 
 ## Промпт для [металла, штукатурки и афиш](public/assets/shed-diff.png)
 
@@ -47,10 +47,21 @@ BOTTOM RIGHT: fashionable contemporary upscale Tokyo residential high-rise, intr
 Extreme fidelity and distinction between each of the 4 facades. No people, no signs, no text, no visible foreground obstacles. This should look like four perspective-corrected actual camera photographs of real apartment building walls arranged flush, NOT a drawing, graphic, aerial view or a render.
 ```
 
-## Промпт для [поверхности морского панциря](public/assets/chitin-diff.png)
+## Промпт для [чешуи Левиафана](public/assets/saurian-diff.jpg)
 
 ```text
-Tileable square ultra photoreal macro photographic texture scan for an original sea monster's chitin shell as a game-ready PBR base color. Fill every pixel with the material on a flat neutral diffuse evenly lit slab, orthographic top down. Deep weathered charcoal ink and midnight slate blue underwater crab shell with dark oxidised dried copper streaks. A complex interlocking mass of heavily pitted rough layered shell growth, craggy riverbed cracks, small rugged mineral flakes, grooves like deep ocean barnacle ridges growing diagonally at different angles, scattered clusters of tiny desaturated ivory calcareous growth, thin ice-grey salt accretion on raised edges. Varied middle scale and extremely sharp microtexture, dramatic tactile fidelity, mostly dark grey blue marine crust with sparse rusty streaks and pale grey chips. Make the whole image one continuous high-detail organic surface photographed from very close with raking highlights in wet grooves, all in focus. NO creature, NO recognizable parts, NO eyes or head, NO water background, no silhouette or frame. No symbols, no collage or text. Flat repeating game texture for a 3D model.
+Single square orthographic seamless tileable high-end PBR material scan for an original 3D marine saurian. This is one uniform skin texture filling the entire square edge to edge. Extremely detailed charcoal, smoky slate green and dark muted petrol-colored reptile hide with small weathered black scales, a few larger irregular blunt geometric osteoderms embedded in the field, softened fluted striations, calloused edges dusted with warm salt, tiny pale grazes, very fine wrinkles in the flexible dark seams. Comparable to the flank of an old saltwater crocodile crossed with a marine iguana. Include believable pores, fine grit and a little residual seawater sheen, studio cross-polarized diffuse softbox, high local relief and sharp cracks, subtle microvariation across the whole surface, albedo should average middle gray to preserve the colour range for dynamic lighting. Uniform scale, roughly 20-30 scales across the image. No strongly directional lighting, zero vignetting, no camera perspective. Seamless from left to right and top to bottom. No horizon, no silhouette, no body parts, no face, no text or geometry, no multiple samples, no grid, no watermark.
+```
+
+## Промпт для [фасадов грузовых причалов](public/assets/freight-diff.jpg)
+
+```text
+Photoreal architectural texture atlas for a high-end 3D Japanese port at dusk. A single SQUARE containing exactly FOUR different rectangular panoramic photographic strips STACKED TOP TO BOTTOM, equal height (each is precisely a quarter of the square, aspect ratio 4:1), edge to edge with no gutters or borders. Each strip is a separate direct, orthographic, perpendicular elevation of a real weathered maritime structure wall, from its uppermost wall panel to the bottom of the doors. Neutral soft overcast daylight, realistic roughness and deep ambient occlusion only. No perspective convergence. No roof, sidewalk, sky, ground, vehicles, people or water. No added typography or titles or logos.
+First strip TOP is the long front wall of an old Japanese port distribution warehouse, faded dusty teal corrugated metal, exposed columns, 4 worn closing roller shutters, upper band of dark steel fractured mullion windows, one open bay with fluorescent-lit stacked pallets visible within. Heavy rust below downpipes.
+Second strip is a large coastal refrigerated warehouse facade with very pale grey off-white ribbed insulated siding, rust streaks, two rows of tiny punched service windows, recessed loading docks with amber task lights, dark battered truck bumpers, caution stripes by doors. Mismatched panels, pipes, vents.
+Third strip is a dark red brick and sooty old concrete maritime machine shop, tall factory windows with small black gridded glass panes, several warm orange and cool white lights on inside, massive steel doors, salt wear, pipes, machinery, stains.
+Fourth strip BOTTOM is a close photograph of a long two-storey Japanese harbour office elevation, sand colored concrete, many dark and warmly lit cluttered horizontal ribbon windows, aged AC units, railing and multiple cables with fuse boxes.
+Overall high fidelity authentic industrial grime, chipped materials, dark contact shadows around details. FOUR HORIZONTAL STRIPS. No giant signage.
 ```
 
 ## Промпт для [торцов, окон и вывесок на набережной](public/assets/quay-diff.png)

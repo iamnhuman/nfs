@@ -74,9 +74,9 @@ test('truncated, empty or outdated city lighting cannot be applied to a new skyl
 test('navigation beacons share one bounded, camera-filtered quad batch',()=>{
   const signals=city.getObjectByName('Rooftop signals')
   assert.ok(signals.isMesh)
-  assert.deepEqual(city.userData,{towers:78,blocks:228})
-  assert.equal(signals.geometry.attributes.position.count,204*4)
-  assert.equal(signals.geometry.index.count,204*6)
+  assert.deepEqual(city.userData,{towers:94,blocks:295})
+  assert.equal(signals.geometry.attributes.position.count,264*4)
+  assert.equal(signals.geometry.index.count,264*6)
   assert.equal(signals.material.depthWrite,false)
   for(const attribute of Object.values(signals.geometry.attributes))
     assert.ok(attribute.array.every(Number.isFinite))

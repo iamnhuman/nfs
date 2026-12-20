@@ -25,6 +25,12 @@ const director={
     car.reset(x,z,heading)
     car.speed=speed;car.steerAngle=turn
     car.wheelSpin=locked?0:rate
+    // Match the speed of the rear roller to the tyre surface. The front
+    // roller keeps turning when the rear one stops. A stationary pavement
+    // here would simulate a burnout and hide the very spokes we measure.
+    const belt=car.wheelSpin*axle.radius
+    car.vx=-Math.sin(heading)*belt
+    car.vz=-Math.cos(heading)*belt
     car.frontRotation=-frame*dt*speed/axle.radius
     car.rearRotation=-frame*dt*car.wheelSpin
     return {time:5,cut:frame===0,dt,inside:false,input:{throttle:0,brake:0,steer:0,handbrake:0}}

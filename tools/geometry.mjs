@@ -25,7 +25,7 @@ globalThis.document={createElement(type){
 const maps={}
 for(const [key,file] of Object.entries({
   asphalt:'asphalt_04_diff_2k',concrete:'cracked_concrete_wall_diff_1k',leaves:'quay-leaves-diff.png',
-  shutter:'painted_metal_shutter_diff_1k',cracks:'asphalt_02_diff_1k',shed:'shed-diff.png',shops:'shops-diff.png',office:'office-diff.png',homes:'homes-diff.png',quay:'quay-diff.png',bridge:'salt-diff.png'
+  shutter:'painted_metal_shutter_diff_1k',freight:'freight-diff.jpg',cracks:'asphalt_02_diff_1k',shed:'shed-diff.png',shops:'shops-diff.png',office:'office-diff.png',homes:'homes-diff.png',quay:'quay-diff.png',bridge:'salt-diff.png'
 })){
   const image=await loadImage('public/assets/'+(file.includes('.')?file:file+'.jpg'))
   maps[key]=new T.Texture(image)
@@ -33,7 +33,7 @@ for(const [key,file] of Object.entries({
 maps.normal=maps.concreteNormal=maps.roughness=new T.Texture()
 makeRoad(scene,track,maps)
 buildHighway(scene,track,maps,{bake:true})
-addDocks(scene,track,maps.shutter)
+addDocks(scene,track,maps)
 const skyline=addSkyline(scene,null,maps)
 addDepot(scene,maps)
 const district=addWaterside(scene,track,maps)

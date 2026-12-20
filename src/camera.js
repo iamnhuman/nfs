@@ -95,8 +95,10 @@ export class Chase {
       confineCamera(this.track,pos,car)
       const behind=lookBack?-1:1
       const ahead=(1-s)*behind*(far?2:1.27)
-      const center=-s*Math.sin(orbit)*.78
       const bridge=lookBack?0:horizon*(1-s)*(1-T.MathUtils.smoothstep(Math.abs(orbit),.25,1.2))
+      // In a narrow portrait crop keep the far shoulder and second strike
+      // in view. A deliberate orbit still wins over this automatic framing.
+      const center=-s*Math.sin(orbit)*.78-.33*clamp((1-a)*1.86,0,1)*bridge
       c.lookAt(car.x-ahead*Math.sin(target)+center*Math.cos(h),.87+.13*s+bridge*(far?1.26:.72),
         car.z-ahead*Math.cos(target)-center*Math.sin(h))
       c.fov=(far?56:49)-s*7+vertical+speedFov+4.1*bridge

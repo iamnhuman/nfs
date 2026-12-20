@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {ProbeQueue} from '../src/light.js'
 import {HarbourClock,addHarbour,lookout,targets} from '../src/harbour.js'
-import {joint} from '../src/leviathan.js'
+import {joint,tread,steps,addLeviathan} from '../src/leviathan.js'
+import {Chase} from '../src/camera.js'
+import {TourCamera} from '../src/tour.js'
+import {clawEnd} from '../src/saurian.js'
 import {Conditions} from '../src/conditions.js'
 import {Circuit} from '../src/track.js'
 import {drive} from '../tools/cinema/driver.mjs'
@@ -95,7 +98,7 @@ test('all joints preserve their two lengths and the claws strike the roof footpr
   const out=joint(point(0,0,0),point(6,0,0),point(0,1,0),5,5,point())
   assert.ok(out.distanceTo(point(3,4,0))<1e-6)
   const events=targets(),root=new T.Scene()
-  const update=addHarbour(root,new Conditions(),{chitin:new T.Texture()},events,new T.MeshBasicMaterial(),false)
+  const update=addHarbour(root,new Conditions(),{hide:new T.Texture()},events,new T.MeshBasicMaterial(),false)
   const owner=root.getObjectByName('Undertow')
   const car={x:0,z:-40}
   const sound={bellow(){},collapse(){}}
@@ -103,26 +106,65 @@ test('all joints preserve their two lengths and the claws strike the roof footpr
     update(t,t,car,sound,0)
     root.updateMatrixWorld()
   }
+  assert.equal(owner.children.filter(m=>m.name.startsWith('Planted foot ')).length,2)
+  assert.ok(owner.getObjectByName('Mandible').parent===owner.getObjectByName('Estuarine skull'))
+  assert.equal(owner.getObjectByName('Swimming tail').material.uniforms.spine.value.length,24)
   for(let i=0;i<=540;i++){
     check(i/30)
+    for(const s of [-1,1]){
+      const ankle=owner.getObjectByName('Planted foot '+s),shin=owner.getObjectByName('Shin '+s)
+      const knee=shin.position,hip=owner.getObjectByName('Thigh '+s).position
+      const hand=owner.getObjectByName('Grasping hand '+s),elbow=owner.getObjectByName('Forearm '+s).position
+      const shoulder=owner.getObjectByName('Upper arm '+s).position
+      const expected=point()
+      tread(s,i/30,expected)
+      assert.ok(expected.distanceTo(ankle.position)<.0001,'foot sliding')
+      for(const [a,b,d] of [[hip,knee,25],[knee,ankle.position,24],[shoulder,elbow,25.8],[elbow,hand.position,23.3]])
+        assert.ok(Math.abs(a.distanceTo(b)-d)<1e-4,'bone length changed')
+    }
     for(const o of owner.children){
       assert.ok(o.matrixWorld.elements.every(Number.isFinite))
       assert.ok(Math.abs(o.scale.y-1)<1e-3,'articulation stretched '+o.name)
     }
   }
+  const tail=owner.getObjectByName('Swimming tail')
+  const bones=tail.material.uniforms.spine.value
+  const {position,hinge}=tail.geometry.attributes
+  const a=point(),b=point()
+  for(let n=0;n<=180;n++){
+    check(n/10)
+    // Evaluate the same weighted rest positions as the vertex shader.
+    for(let i=0;i<position.count;i+=7){
+      const u=hinge.getX(i),k=Math.floor(u)
+      a.fromBufferAttribute(position,i)
+      b.copy(a).applyMatrix4(bones[k+1])
+      a.applyMatrix4(bones[k]).lerp(b,u-k).applyMatrix4(tail.matrixWorld)
+      assert.ok(a.y>-4.7&&a.z>-425&&a.x>-178,'tail left the empty apron at '+n/10)
+    }
+  }
+  for(const step of steps){
+    check(step.land)
+    const foot=owner.getObjectByName('Planted foot '+step.side)
+    const box=new T.Box3().setFromObject(foot,true)
+    assert.ok(Math.abs(box.min.y+4.7)<.01,'sole above the quay')
+    assert.ok(box.max.z< -314,'foot intersected a warehouse')
+    check(step.land+.24)
+    const dust=root.children.find(o=>o.position.x===step.x)?.getObjectByName('Quay footfall')
+    assert.ok(dust.visible&&dust.count>0)
+  }
   for(const ev of events){
     check(ev.at)
-    const palm=owner.children.find(o=>o.name==='Sickle palm'&&Math.abs(o.position.x-ev.x)<20)
-    const tip=point(ev.side,-27,7).applyMatrix4(palm.matrixWorld)
-    assert.ok(Math.abs(tip.x-ev.x)<4&&Math.abs(tip.z-ev.z)<4&&tip.y>ev.h-6&&tip.y<ev.h)
+    const palm=owner.getObjectByName('Grasping hand '+ev.side)
+    const tip=point(...clawEnd).applyMatrix4(palm.matrixWorld)
+    assert.ok(Math.abs(tip.x-ev.x)<.1&&Math.abs(tip.z-ev.z)<.1&&tip.y>ev.h-3&&tip.y<ev.h)
   }
 })
 
 test('seeking a collapse reconstructs debris, ceiling, pose and light without advancing physics',()=>{
   for(const compact of [false,true]){
     const root=new T.Scene(),events=targets()
-    const update=addHarbour(root,new Conditions(),{chitin:new T.Texture()},events,new T.MeshBasicMaterial(),compact)
-    const car={x:0,z:-56},audio={shouts:0,hits:0,bellow(){this.shouts++},collapse(){this.hits++}}
+    const update=addHarbour(root,new Conditions(),{hide:new T.Texture()},events,new T.MeshBasicMaterial(),compact)
+    const car={x:0,z:-56},audio={shouts:0,hits:0,steps:0,footfall(){this.steps++},bellow(){this.shouts++},collapse(){this.hits++}}
     function state(t){
       update(t,t,car,audio,0)
       root.updateMatrixWorld()
@@ -144,6 +186,7 @@ test('seeking a collapse reconstructs debris, ceiling, pose and light without ad
     for(let i=1;i<810;i++)update(i/60,i/60,car,audio,1/60)
     assert.equal(audio.shouts,2)
     assert.equal(audio.hits,2)
+    assert.equal(audio.steps,steps.length)
     update(-Infinity,23,car,audio,0)
     assert.equal(root.getObjectByName('Undertow').visible,false)
     assert.equal(events[0].flash.w,0)
@@ -163,6 +206,43 @@ test('both stunt runs cross the timing line on the game integrator without a wal
     for(const event of targets()){
       const hit=states.find(s=>s.age>=event.at)
       assert.ok(hit.m>190&&hit.m<400)
+    }
+  }
+})
+
+test('the head and both impacts stay in frame for the chase and live tour',t=>{
+  const original=globalThis.matchMedia
+  globalThis.matchMedia=()=>({matches:false})
+  t.after(()=>{if(original)globalThis.matchMedia=original;else delete globalThis.matchMedia})
+  const track=new Circuit(),root=new T.Group(),events=targets()
+  const pose=addLeviathan(root,new Conditions(),{hide:new T.Texture()},events)
+  const head=root.getObjectByName('Estuarine skull')
+  const p=point()
+  for(const wet of [0,1]){
+    const {states}=drive(track,wet,0,.52)
+    for(const aspect of [16/9,390/844])for(const live of [false,true]){
+      const eye=new T.PerspectiveCamera(50,aspect,.1,1220)
+      const chase=new Chase(eye,{addEventListener(){}},track),tour=new TourCamera(track)
+      const hit=new Set()
+      for(let i=0;i<states.length;i+=2){
+        const {car,m,age}=states[i]
+        if(age>7.65)break
+        if(live)tour.place(eye,car,{m},1/60,true)
+        else chase.update(car,1/60,i/120,true,false,null,lookout(m))
+        if(age==null||age<1.5)continue
+        eye.updateMatrixWorld()
+        pose(age)
+        p.set(0,6,9).applyMatrix4(head.matrixWorld).project(eye)
+        assert.ok(Math.abs(p.x)<.84&&Math.abs(p.y)<.84&&p.z<1&&p.z>-1)
+        p.set(0,17,-4).applyMatrix4(head.matrixWorld).project(eye)
+        assert.ok(p.y<.87)
+        for(const e of events)if(Math.abs(age-e.at)<.15){
+          hit.add(e)
+          p.set(e.x,e.h,e.z).project(eye)
+          assert.ok(Math.abs(p.x)<.92&&Math.abs(p.y)<.9)
+        }
+      }
+      assert.equal(hit.size,2)
     }
   }
 })

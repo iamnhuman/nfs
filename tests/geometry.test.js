@@ -148,12 +148,13 @@ test('cockpit speed readout clears the steering rim and gloves over the steering
 })
 test('building and shed geometry clears the deck, distant props are culled and return intact',t=>{
   const scene=new T.Scene()
-  const maps={concrete:new T.Texture(),concreteNormal:new T.Texture(),shops:new T.Texture()}
+  const maps=Object.fromEntries(['concrete','concreteNormal','shops','quay','shutter','freight','bridge']
+    .map(k=>[k,new T.Texture()]))
   const shore=addWaterside(scene,track,maps)
   const shed=addDepot(scene,maps)
   assert.equal(shore.userData.plots,44)
   buildHighway(scene,track,maps)
-  addDocks(scene,track,new T.Texture())
+  addDocks(scene,track,maps)
   scene.updateMatrixWorld(true)
   assert.equal(scene.userData.sources.length,373)
   assert.ok(shed.getObjectByName('Service / spare tyres').count>70)

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { HALF_WIDTH as W,angleDiff,gantries } from './track.js'
 import { source } from './bake-layout.js'
+import { roadSigns } from './signs.js'
 import { opticalLens } from './emitters.js'
 import { medianWear,patina } from './bridge-materials.js'
 import { bridgeHardware } from './viaduct.js'
@@ -25,7 +26,7 @@ function parts(scene,bake) {
     batches.get(key).matrices.push(new T.Matrix4().compose(pos,rot,scale))
   }
   return {
-    box:(mat,p,w,h,d,angle=0,cast=false)=>put(box,mat,p,V(w,h,d),yaw(angle),cast),
+    put,box:(mat,p,w,h,d,angle=0,cast=false)=>put(box,mat,p,V(w,h,d),yaw(angle),cast),
     beam:(mat,a,b,r,cast=false,depth=0)=>{
       const dir=b.clone().sub(a)
       const size=V(r,dir.length(),depth||r)
@@ -57,34 +58,6 @@ function printed(w,h,draw,glow=.18){
   map.anisotropy=8
   return new T.MeshStandardMaterial({map,emissiveMap:map,emissive:0xffffff,emissiveIntensity:glow,roughness:.53})
 }
-function directionSign(jp,en,exit) {
-  return printed(1024,352,(c,w,h)=>{
-    c.fillStyle='#006050';c.fillRect(0,0,w,h)
-    c.lineWidth=6;c.strokeStyle='#fff';c.strokeRect(11,11,w-22,h-22)
-    c.fillStyle='white'
-    c.font='bold 125px sans-serif'; c.fillText(jp,220,169)
-    c.font='600 65px Arial';c.fillText(en,229,272)
-    c.lineWidth=8;c.beginPath();c.arc(893,110,69,0,Math.PI*2);c.stroke()
-    c.font='bold 74px Arial';c.textAlign='center';c.fillText(exit,893,137)
-    c.beginPath();c.moveTo(114,287);c.lineTo(114,70);c.moveTo(46,151);c.lineTo(114,60);c.lineTo(182,151)
-    c.lineWidth=27;c.stroke()
-    c.fillStyle='#d9e3bb';c.font='700 39px Arial';c.fillText('C1',896,277)
-  },.46)
-}
-function chevron(sign){
-  return printed(256,192,(c,w,h)=>{
-    c.fillStyle='#221b17';c.fillRect(0,0,w,h)
-    c.fillStyle='#ffb41b'
-    if(sign<0){c.translate(256,0);c.scale(-1,1)}
-    for(let i=0;i<2;i++){
-      const x=6+114*i
-      c.beginPath();c.moveTo(x,7);c.lineTo(x+63,7);c.lineTo(x+133,96)
-      c.lineTo(x+63,185);c.lineTo(x,185);c.lineTo(x+70,96)
-      c.closePath();c.fill()
-    }
-  },1.6)
-}
-
 function barriers(scene,track,maps) {
   const pos=[],uv=[],indices=[],colors=[],bakeUV=[]
   // Continuous chamfered jersey barriers. Use a tiled aggregate texture and
@@ -121,29 +94,21 @@ function barriers(scene,track,maps) {
 }
 
 export function buildHighway(scene,track,maps,{bake=false}={}){
-  const {box,beam,commit}=parts(scene,bake)
+  const partsList=parts(scene,bake)
+  const {put,box,beam,commit}=partsList
   const steel=metal(0x798686,.55,.48),dark=metal(0x343b3f,.68,.35)
   const rust=patina(metal(0xb6482a,.62,.37),maps.bridge,2)
   const cement=patina(metal(0xb0aca3,.81,.03),maps.bridge,0),cable=metal(0x868b8d,.67,.22)
   const warm=light(0xffbe74,9),cold=light(0x9de3ff,6),red=light(0xff2913,5)
   const amber=light(0xff740e,2.7)
   const hardware=bridgeHardware({box,beam},maps,{steel,dark,rust,warm})
-  const signs=[directionSign('湾 岸 線','Bayshore','B'),directionSign('新   港','Shinko','K5'),
-    directionSign('大 黒 町','Daikoku','K1'),directionSign('横    浜','Yokohama','K3')]
-  const arrows=[chevron(-1),chevron(1)]
+  const signs=roadSigns(scene,partsList,steel,dark)
   barriers(scene,track,maps)
-  const markers=[50,100,150].map(n=>printed(256,192,(c,w,h)=>{
-    c.fillStyle='#f1e9dc';c.fillRect(0,0,w,h)
-    c.fillStyle='#101820';c.textAlign='center';c.font='bold 114px Arial'
-    c.fillText(n,128,139)
-    c.fillStyle='#f13d12';c.fillRect(0,161,w,31)
-  },.34))
   for(const turn of [359,562,803,1050,1380,1590]){
     const side=Math.sign(angleDiff(track.at(turn+19).heading,track.at(turn-18).heading))
-    for(const [i,board] of markers.entries()){
-      const p=track.at(turn-50*(i+1),side*10.54)
-      box(steel,at(p,1.13),.09,1.4,.09,p.heading)
-      box(board,at(p,1.73),1.04,.78,.041,p.heading-side*.18)
+    for(let i=0;i<3;i++){
+      const p=track.at(turn-50*(i+1),side*(W+.295))
+      signs.distance(at(p,1.73),p.heading-side*.18,i)
     }
   }
   const timing=printed(1536,162,(c,w,h)=>{
@@ -165,7 +130,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
     box(amber,at(start,3.34,10.78*side),.062,5.18,.068,start.heading)
   }
   box(dark,at(start,6),22.6,1.93,.57,start.heading,true)
-  box(timing,at(start,6,0,-.31),17.61,1.86,.04,start.heading)
+  put(new T.PlaneGeometry(),timing,at(start,6,0,-.318),V(17.61,1.86,1),yaw(start.heading),false)
   // Recessed timing lights. The diffuser faces the approaching car, with
   // a metal sill underneath so it doesn't flash straight down into the hatch.
   const flood=light(0xe7f3ff,3.34)
@@ -215,8 +180,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
         box(side>0?amber:cold,edge(m,.67,.184),.055,.096,.27,p.heading)
       }
       if(danger && i%2===0){
-        box(dark,edge(m,1.49),.084,1.52,.081,p.heading)
-        box(arrows[side>0?0:1],edge(m,1.97,.39),1.93,1.36,.068,p.heading-side*.83)
+        signs.bend(edge(m,1.881,.247),p.heading-side*.595,side)
       }
       if((m>480&&m<656)||(m>970&&m<1120)||(m>1330&&m<1480)){
         box(steel,edge(m,1.83),.105,2.48,.072,p.heading)
@@ -263,8 +227,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
       for(const y of [6.1,8.8])beam(steel,loc(s*11.11,y),loc(0,y),.27,true)
       for(let k=0;k<7;k++)beam(steel,loc(k*1.58*s,k%2?8.8:6.1),loc((k+1)*1.58*s,k%2?6.1:8.8),.098)
       const x=s*4.47
-      box(dark,loc(x,7.54,-.29),8.24,2.95,.16,h,true)
-      box(signs[(i+(s===1?1:0))%4],loc(x,7.54,-.397),8.12,2.82,.054,h)
+      signs.exit(loc(x,7.54,-.355),h,i+(s===1?1:0))
       for(const offset of [-2.42,2.42]){
         box(steel,loc(x+offset,9.05,-.76),.105,.085,1.16,h)
         box(cold,loc(x+offset,9.018,-1.27),1.19,.082,.29,h)

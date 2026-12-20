@@ -1,6 +1,12 @@
 // Match the AE86's wheel pivots in metres. The front axle is free rolling.
 // The rear axle can be driven faster than the road or locked independently.
 export const axle={halfTrack:.7095,height:.31114,front:-1.22539,rear:1.1637,radius:.311}
+// S selects reverse at low speed. Share one signal between the lamp lenses,
+// the wet surface and the volume, including in tandem and on replay.
+export function stopLamp(car,input){
+  return Math.max(input?.handbrake||0,car.gear>0?input?.brake||0:0)
+}
+
 export function frontRate(car){
   return car.speed/axle.radius*Math.sign(car.gear)
 }

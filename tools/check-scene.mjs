@@ -165,7 +165,7 @@ class Renderer{
     inspect(scene,this)
     scene.traverseVisible(m=>{
       assert.ok(m.matrixWorld.elements.every(Number.isFinite))
-      if(m.isReflector)m.onBeforeRender(this,scene,cam)
+      if(m.isReflector&&m.layers.test(cam.layers))m.onBeforeRender(this,scene,cam)
     })
   }
 }

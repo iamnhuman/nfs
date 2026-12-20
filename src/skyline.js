@@ -228,6 +228,29 @@ function midrise(b,x,z,w,d,height,rand,beacon,row,shore){
   }
 }
 
+// Stepped, quarter-ellipse waterfront hotel on the reclaimed island. The
+// occupied floors follow the curve in pairs. The lift core is full height.
+function headland({block},x,z,rand,beacon) {
+  const enamel=tint(0xb7c7c8),glazing=tint(0x73b0c8),lum=tint(0xffcf89,1.12)
+  block(x,ground,z,93,7.2,39,steel,facade(5,rand(),3.6),ink,1.5)
+  for(let i=0;i<19;i++){
+    const span=86*Math.sqrt(1-Math.pow((i+.65)/19,1.61))
+    const y=ground+7.2+6.35*i,c=x-43+span*.5
+    block(c,y,z,span,5.52,29.4,glazing,facade(0,rand(),2.75),steel,1.1)
+    block(c,y+5.52,z,span+1.2,.83,30.7,enamel,null,steel,1.5)
+    block(c,y+5.37,z+14.94,span-2,.17,.4,i%4===1?lum:charcoal)
+    for(const s of [-1,1])block(x-43+span,y+3.6,z+9.4*s,.45,3.6,.45,ink)
+  }
+  block(x-45,ground,z,7.2,142,33,enamel,facade(1,rand(),3.2),steel)
+  block(x-45,137.3,z,4.5,7.8,30,charcoal)
+  block(x-45,145.1,z,1.2,14,1.2,ink)
+  beacon(x-45,159.5,z,red)
+  for(const s of [-1,1]){
+    block(x-45+2.9*s,ground,z+16.85,.76,142,.85,steel)
+    block(x-45+2.9*s,35,z+17.28,.36,102,.17,lum)
+  }
+}
+
 // Each plot is built in a shoreline coordinate system in which +Z faces
 // the water. Reserve the rail corridor, sun gap and the two demolition plots.
 export function addSkyline(scene,weather,maps={},strikes){
@@ -263,7 +286,8 @@ export function addSkyline(scene,weather,maps={},strikes){
     ['north',-900,-290,0,1400,260],
     ['west',-475,342,Math.PI/2,587,205],
     ['south',440,342,Math.PI,902,243],
-    ['tower',42,-330,0,0,0]
+    ['tower',42,-330,0,0,0],
+    ['island',516,-476,-Math.PI/2,912,186]
   ]){
     function beacon(u,y,v,c){
       lights.push(x+u*Math.cos(rotation)+v*Math.sin(rotation),y,z-u*Math.sin(rotation)+v*Math.cos(rotation))
@@ -285,6 +309,7 @@ export function addSkyline(scene,weather,maps={},strikes){
           block(i,ground+5.5,-1.86,.7,.2,.96,steel)
           beacon(i,ground+5.72,-1.3,amber)
         }
+        if(shore==='island'&&from<=281&&to>281){headland(batch,281,-31,rand,beacon);stats.towers++}
         const rows=Math.floor(depth/46)
         const span=(depth-7)/rows
         for(let row=0;row<rows;row++){
@@ -297,10 +322,12 @@ export function addSkyline(scene,weather,maps={},strikes){
             if(shore==='north'&&Math.abs(worldX-42)<39+w/2&&pz>-111)continue
             if(shore==='north'&&worldX+w/2>-178&&worldX-w/2<9&&pz>-135)continue
             if(shore==='west'&&Math.abs(px-337)<12+w/2&&row<3)continue
+            if(shore==='island'&&row===0&&Math.abs(px-281)<51+w*.5)continue
             const sunGap=shore==='north'&&worldX>94&&worldX<273-.35*pz
             const tower=!sunGap&&row>0&&rand()<(row===1?.24:.44)
             let h=tower?68+rand()*92:14+rand()*(row?41:23)
             if(sunGap)h=10+rand()*13
+            if(shore==='island'&&Math.abs(px-281)<80)h=Math.min(h,28+rand()*27)
             // Continue the solar corridor to the last block of the skyline.
             // Give its roof plant and aerials headroom below the sunset.
             if(shore==='north'&&pz< -155&&Math.abs(worldX-(186-z-pz)*.53)<w*.5+11)
@@ -318,6 +345,7 @@ export function addSkyline(scene,weather,maps={},strikes){
       }
       const mesh=batch.mesh(material)
       mesh.name='Skyline / '+shore+' / '+chunk
+      if(shore==='island')mesh.userData.facadeSpacing=2.65
       mesh.position.set(x,0,z);mesh.rotation.y=rotation
       districts.add(mesh)
     }

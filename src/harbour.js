@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {addLeviathan} from './leviathan.js'
+import {addLeviathan,steps} from './leviathan.js'
 import {breakwaters} from './demolition.js'
 
 export const landfall=[3.92,7.18]
@@ -42,7 +42,7 @@ export class HarbourClock{
 }
 
 export function addHarbour(scene,weather,maps,strikes,building,small){
-  const wreck=breakwaters(scene,strikes,building,weather,small)
+  const wreck=breakwaters(scene,strikes,building,weather,small,steps)
   const creature=new T.Group()
   creature.name='Undertow'
   scene.add(creature)
@@ -53,10 +53,15 @@ export function addHarbour(scene,weather,maps,strikes,building,small){
     const t=age??-1
     if(creature.visible){
       const idle=-.11*Math.sin(elapsed*.8)-.54
-      move(T.MathUtils.lerp(idle,t,T.MathUtils.smoothstep(t,0,1.22)))
+      move(T.MathUtils.lerp(idle,t,T.MathUtils.smoothstep(t,0,.455)))
     }
     wreck(t)
     if(dt>0&&t>last&&t-last<.16){
+      if(creature.visible)for(const step of steps){
+        const distance=Math.hypot(car.x-step.x,car.z-step.z)
+        const soundAt=step.land+Math.min(1.8,distance/343)
+        if(last<soundAt&&t>=soundAt)audio.footfall?.(T.MathUtils.clamp(180/Math.max(distance,1),.1,1))
+      }
       for(const ev of strikes){
         const distance=Math.hypot(car.x-ev.x,car.z-ev.z)
         const hit=ev.at+Math.min(1.8,distance/343)
@@ -72,5 +77,7 @@ export function addHarbour(scene,weather,maps,strikes,building,small){
 }
 
 export function lookout(m){
-  return T.MathUtils.smoothstep(m,56,156)*(1-T.MathUtils.smoothstep(m,359,447))
+  // Leave headroom for the second wind-up as the car closes the distance.
+  const {smoothstep}=T.MathUtils
+  return smoothstep(m,56,156)*(1+.89*smoothstep(m,222,338))*(1-smoothstep(m,371,464))
 }

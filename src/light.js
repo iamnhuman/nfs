@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {createTide} from './tide.js'
 import {LIGHT} from './bake-layout.js'
 import {Conditions} from './conditions.js'
 
@@ -26,14 +27,14 @@ const sampleSky = `
   }
 `
 
-export function lightWorld(scene,hdr,normal,small,weather=new Conditions()){
+export function lightWorld(scene,hdr,small,weather=new Conditions()){
   hdr.mapping=T.EquirectangularReflectionMapping
   scene.environment=hdr
   scene.environmentIntensity=.22
   scene.environmentRotation.y=rotation
   scene.fog=new T.FogExp2(0xa899a2,.0028)
   const uniforms={panorama:{value:hdr},sun:{value:sun},rotation:{value:rotation},
-    ripples:{value:normal},time:{value:0},conditions:weather.uniform}
+    time:{value:0},conditions:weather.uniform}
   const sky = new T.Mesh(new T.SphereGeometry(1,36,18),new T.ShaderMaterial({
     side:T.BackSide,uniforms,depthWrite:false,
     vertexShader:`
@@ -49,29 +50,7 @@ export function lightWorld(scene,hdr,normal,small,weather=new Conditions()){
   }))
   sky.frustumCulled=false;sky.renderOrder=-10
   scene.add(sky)
-  const water=new T.Mesh(new T.PlaneGeometry(2600,2600),new T.ShaderMaterial({
-    uniforms,vertexShader:`
-      varying vec3 point;
-      void main(){
-        point=(modelMatrix*vec4(position,1.)).xyz;
-        gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
-      }`,
-    fragmentShader:sampleSky+`
-      varying vec3 point;
-      uniform sampler2D ripples;
-      uniform float time;
-      void main(){
-        vec2 noise=texture2D(ripples,point.xz*vec2(.015,.046)+time*.004).rg
-          + texture2D(ripples,point.zx*.01-time*.007).rg-1.;
-        vec3 R=reflect(normalize(point-cameraPosition),normalize(vec3(noise.x*.19,1.,noise.y*.24)));
-        vec3 c=mix(vec3(.009,.036,.059)*(1.-.8*conditions.x),sky(R),.37);
-        vec3 haze=mix(vec3(.38,.32,.36),vec3(.02,.036,.053),conditions.x);
-        gl_FragColor=vec4(mix(c,haze,smoothstep(120.,740.,distance(point,cameraPosition))),1.);
-      }`
-  }))
-  water.rotation.x=-Math.PI/2
-  water.position.y=-7.5
-  scene.add(water)
+  const tide=createTide(scene,uniforms,sampleSky,small)
   const key=new T.DirectionalLight(new T.Color(1,4.48/8.6,1.85/8.6),8.6)
   key.castShadow=true
   key.shadow.autoUpdate=false
@@ -92,6 +71,8 @@ export function lightWorld(scene,hdr,normal,small,weather=new Conditions()){
   const texel=2*half/key.shadow.mapSize.x
   const update=(car,t,anotherMoving=false)=>{
     uniforms.time.value=t
+    tide.update(t)
+    scene.userData.signCar?.value.set(car.x,car.z,Math.sin(car.heading),Math.cos(car.heading))
     scene.environmentIntensity=.16*weather.day
     scene.fog.color.copy(dayFog).lerp(nightFog,weather.night)
     scene.fog.density=.00237+.00092*weather.rain
@@ -132,6 +113,7 @@ export function lightWorld(scene,hdr,normal,small,weather=new Conditions()){
     }
   }
   update.sunLight=key
+  update.tide=tide
   return update
 }
 
