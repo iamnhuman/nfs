@@ -1,6 +1,7 @@
 import * as T from 'three'
-import {axle} from './gt500.js'
+import {axle as gtAxle} from './gt500.js'
 import {LIGHT} from './bake-layout.js'
+import {movingShadow} from './cabin-light.js'
 import {sampleSteel} from './structural-light.js'
 import {coneVertex,coneTransform,coneFragment,contactLight} from './vehicle-light.js'
 import {reflectedHeadlamps,maxBounces} from './bounce.js'
@@ -18,6 +19,7 @@ export const shBasis=({x,y,z})=>[1,1.732051*x,1.732051*y,1.732051*z,3.872983*x*y
 
 const shShader=`
   uniform vec4 bodyFrame;
+  uniform vec2 axleSpan;
   uniform vec3 fieldSH[36];
   vec3 irradianceSH(vec3 n,int i){
     return fieldSH[i]+1.732051*(n.x*fieldSH[i+1]+n.y*fieldSH[i+2]+n.z*fieldSH[i+3])
@@ -144,7 +146,7 @@ export class IrradianceField {
     }
     this.uniforms={
       solarMap:{value:texture(0)},practicalMap:{value:texture(bytes)},fieldSH:{value:this.patches},
-      bodyFrame:{value:this.bodyFrame},
+      bodyFrame:{value:this.bodyFrame},axleSpan:{value:new T.Vector2(2*gtAxle.halfTrack,gtAxle.rear-gtAxle.front)},
       energy:{value:this.energy},inverseLength:{value:1/length},useBake:{value:1},
       bounceLights:{value:movingLights||new Float32Array(maxBounces*12)},
       weathering:{value:maps.concrete},scaleMap:{value:maps.cracks},patina:{value:maps.shed}
@@ -178,6 +180,8 @@ export class IrradianceField {
   sampleBody(car,cursor){
     const dh=car.heading-cursor.heading
     const cos=Math.cos(dh),sin=Math.sin(dh)
+    const axle=car.spec?.axle??gtAxle
+    this.uniforms.axleSpan.value.set(2*axle.halfTrack,axle.rear-axle.front)
     this.bodyFrame.set(car.x,car.z,Math.cos(car.heading),-Math.sin(car.heading))
     for(let k=0;k<4;k++){
       const side=k%2?axle.halfTrack:-axle.halfTrack,forward=k<2?-axle.rear:-axle.front
@@ -196,7 +200,8 @@ export class IrradianceField {
       const selfLight=type==='vehicle'&&o.geometry.hasAttribute('visibilityCone')
       this.applied.add(m)
       const base=m.onBeforeCompile,key=m.customProgramCacheKey()
-      m.customProgramCacheKey=()=>key+'|diffuse-'+type+'|'+(m.userData.wear||'')+(selfLight?'|cone':'')
+      m.customProgramCacheKey=()=>key+'|diffuse-'+type+'|'+(m.userData.wear||'')+(selfLight?'|cone':'')+
+        (m.userData.shadowTravel?'|shutter':'')+(m.userData.cabinWindow?'|cabin':'')
       m.onBeforeCompile=(shader,renderer)=>{
         base.call(m,shader,renderer)
         this.shade(shader,type,m,selfLight)
@@ -237,7 +242,7 @@ export class IrradianceField {
     const sample=mobile?`
       vec3 carWorldPosition=cameraPosition-transpose(mat3(viewMatrix))*vViewPosition;
       vec2 dBody=carWorldPosition.xz-bodyFrame.xy;
-      vec2 patchUV=clamp(.5+vec2(dot(dBody,bodyFrame.zw),dot(dBody,vec2(bodyFrame.w,-bodyFrame.z)))/vec2(${2*axle.halfTrack},${axle.rear-axle.front}),0.,1.);
+      vec2 patchUV=clamp(.5+vec2(dot(dBody,bodyFrame.zw),dot(dBody,vec2(bodyFrame.w,-bodyFrame.z)))/axleSpan,0.,1.);
       vec3 fieldN=inverseTransformDirection(normal,viewMatrix);
       #ifdef HAS_VISIBILITY_CONE
         fieldN=openNormal(fieldN);
@@ -271,6 +276,27 @@ export class IrradianceField {
         getDirectionalLightInfo( directionalLight, directLight );
         directLight.color *= mix(1.,luminaire.a,smoothstep(22.,43.,length(vViewPosition))*useBake);
         ${type==='road'?'directLight.color *= sunThroughSmoke();':''}
+      `)
+    }
+    if(mat.userData.shadowTravel){
+      shader.uniforms.shadowTravel=mat.userData.shadowTravel
+      frag=frag.replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n'+movingShadow)
+      lights=lights.replace('getShadow( directionalShadowMap[','chassisShadow( directionalShadowMap[')
+    }
+    if(mat.userData.cabinWindow){
+      // The sky profile follows the directional key only. Port lights at
+      // night must not change when the car turns away from the setting sun.
+      head+='uniform float sunThroughCabin;\n'
+      Object.assign(shader.uniforms,mat.userData.cabinWindow)
+      for(const [statement,transmission] of [
+        ['getDirectionalLightInfo( directionalLight, directLight );','sunThroughCabin'],
+        ['getPointLightInfo( pointLight, geometryPosition, directLight );','.35'],
+        ['getSpotLightInfo( spotLight, geometryPosition, directLight );','.31']
+      ])lights=lights.replace(statement,statement+'\ndirectLight.color*=vec3(.86,.966,1.)*'+transmission+';')
+      frag=frag.replace('#include <aomap_fragment>',`
+        #include <aomap_fragment>
+        reflectedLight.indirectDiffuse*=.49;
+        reflectedLight.indirectSpecular*=.56;
       `)
     }
     if(selfLight){

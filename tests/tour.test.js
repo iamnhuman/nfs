@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import {PerspectiveCamera,Vector3} from 'three'
 import {body,axle} from '../src/gt500.js'
 import {Circuit} from '../src/track.js'
-import {TourCamera} from '../src/tour.js'
+import {TourCamera,vistas} from '../src/tour.js'
+import {cars} from '../src/vehicles.js'
+import {CarDynamics} from '../src/dynamics.js'
+import {Pilot} from '../src/pilot.js'
 import {drive} from '../tools/cinema/driver.mjs'
 
 const track=new Circuit()
@@ -71,4 +74,57 @@ test('tour optics respect the frame interval and the economy profile',()=>{
   }
   assert.equal(rail.shutter,0)
   assert.deepEqual(car,initial)
+})
+
+for(const [id,entry] of vistas)test(id+' entrance frames the landmark and every car until the next shot',()=>{
+  const {point,origin,end,sky}=entry,dt=1/120,v=new Vector3()
+  const points=[]
+  if(id==='tower')points.push([point.x,point.top,point.z])
+  else for(let i=0;i<48;i++){
+    const a=i*Math.PI/24,r=point.radius+3.25,d=Math.sin(a)*r
+    points.push([point.x+Math.cos(point.heading)*d,point.y+Math.cos(a)*r,point.z-Math.sin(point.heading)*d])
+  }
+  for(const spec of cars)for(const aspect of [16/9,390/844,1,2.35]){
+    const car=new CarDynamics(spec),pilot=new Pilot(track),tour=new TourCamera(track,entry)
+    const camera=new PerspectiveCamera(44,aspect,.24,1220)
+    const start=track.at(origin)
+    car.reset(start.x,start.z,start.heading)
+    let extent=0,edge=0,shot
+    for(let i=0;i<120*15;i++){
+      const p=track.nearest(car.x,car.z)
+      if(i%6===0||p.m>=end){
+        shot=tour.place(camera,car,p,6*dt,true)
+        if(p.m>=end)break
+        assert.equal(shot,id==='wheel'?'pier-wheel':'broadcast-tower')
+        camera.updateMatrixWorld()
+        function check(x,y,z){
+          v.set(x,y,z).project(camera)
+          extent=Math.max(extent,Math.abs(v.x),Math.abs(v.y))
+          assert.ok(v.z>=-1&&v.z<=1)
+        }
+        const s=Math.sin(car.heading),c=Math.cos(car.heading)
+        for(const x of [-1.02,1.02])for(const z of [-spec.body.halfLength,spec.body.halfLength]){
+          for(const y of [0,spec.body.height])check(car.x+x*c+z*s,y,car.z-x*s+z*c)
+        }
+        for(const q of points)check(...q)
+        edge=Math.max(edge,track.nearest(camera.position.x,camera.position.z).distance)
+      }
+      pilot.plan(car,p,sky,dt)
+      car.step(dt,pilot.input,sky)
+      track.contain(car,track.nearest(car.x,car.z))
+    }
+    assert.ok(extent<.98&&edge<9.9,spec.id+' '+aspect+' extent '+extent+' edge '+edge)
+    assert.equal(shot,id==='wheel'?'shops':'quay')
+  }
+})
+
+test('each Supra can finish full demo laps from either entrance on wet or dry asphalt',()=>{
+  for(const spec of cars)for(const rain of [0,1])for(const {origin} of vistas.values()){
+    const {driver,finish}=drive(track,rain,0,0,origin,spec)
+    assert.equal(driver.car.spec,spec)
+    assert.ok(finish>55&&finish<76,spec.id+' completed the lap')
+    assert.equal(driver.collisions,0)
+    assert.ok(driver.maxOffset<3.5)
+    assert.ok(driver.driftSeconds>12)
+  }
 })

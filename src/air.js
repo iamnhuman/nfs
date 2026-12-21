@@ -1,3 +1,4 @@
+import {vortices} from './vortices.js'
 import * as T from 'three'
 import {lights} from './gt500.js'
 import {AIR,LIGHT} from './bake-layout.js'
@@ -27,44 +28,6 @@ function noise(){
   t.wrapS=t.wrapT=t.wrapR=T.RepeatWrapping
   t.needsUpdate=true
   return t
-}
-
-// A compact periodic field of folded eddies. The first channel erodes
-// density, the others move samples inside the macroscopic parcel field.
-// Precompute once rather than evaluating five octaves at every march step.
-let turbulent
-function vortices(){
-  if(turbulent)return turbulent
-  const rand=seeded(2104),n=64,values=new Float32Array(n**3)
-  for(const [k,gain] of [[4,.49],[8,.36],[16,.265],[32,.161],[64,.099]]){
-    const field=Float32Array.from({length:k**3},()=>rand()-.5)
-    const curve=i=>i*i*(3-2*i)
-    for(let z=0,j=0;z<n;z++){
-      const zz=z*k/n,p=Math.floor(zz),a=p*k*k,b=(p+1)%k*k*k,f=curve(zz-p)
-      for(let y=0;y<n;y++){
-        const yy=y*k/n,q=Math.floor(yy),c=q*k,d=(q+1)%k*k,g=curve(yy-q)
-        for(let x=0;x<n;x++,j++){
-          const xx=x*k/n,l=Math.floor(xx),r=(l+1)%k,h=curve(xx-l)
-          const u=(field[a+c+l]*(1-h)+field[a+c+r]*h)*(1-g)+(field[a+d+l]*(1-h)+field[a+d+r]*h)*g
-          const v=(field[b+c+l]*(1-h)+field[b+c+r]*h)*(1-g)+(field[b+d+l]*(1-h)+field[b+d+r]*h)*g
-          values[j]+=gain*(u*(1-f)+v*f)
-        }
-      }
-    }
-  }
-  const bytes=new Uint8Array(4*values.length)
-  for(let z=0,i=0;z<n;z++)for(let y=0;y<n;y++)for(let x=0;x<n;x++,i++){
-    const encode=f=>Math.min(255,Math.max(0,Math.round(127.5+377*f)))
-    bytes[4*i]=encode(values[i])
-    bytes[4*i+1]=encode(values[(i+97311)%values.length])
-    bytes[4*i+2]=encode(values[z+n*(x+n*y)])
-    bytes[4*i+3]=encode(values[(y+n*(z+n*x)+67191)%values.length])
-  }
-  const t=new T.Data3DTexture(bytes,n,n,n)
-  t.wrapS=t.wrapT=t.wrapR=T.RepeatWrapping
-  t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter
-  t.needsUpdate=true
-  return turbulent=t
 }
 
 // Avoid bright veils around the silhouette. Use the same depth samples the
@@ -110,6 +73,7 @@ const shader=`
   uniform mat4 rayBasis,sunMatrix;
   uniform vec3 eye,sun,extent,origin;
   uniform vec4 motor,conditions;
+  uniform vec3 frontLamp,backLamp;
   uniform float electric,time,sampleShift;
   uniform int slices;
   varying vec2 st;
@@ -127,10 +91,10 @@ const shader=`
   }
   vec3 headlights(vec3 p,vec4 pose){
     vec2 r=p.xz-pose.xy;
-    float z=dot(r,vec2(-pose.w,-pose.z))${lights.front[2]};
+    float z=dot(r,vec2(-pose.w,-pose.z))+frontLamp.z;
     if(z<.02 || z>37.)return vec3(0.);
-    float x=abs(dot(r,vec2(pose.z,-pose.w)))-${lights.front[0]};
-    float y=p.y-${lights.front[1]}+z*.0528;
+    float x=abs(dot(r,vec2(pose.z,-pose.w)))-frontLamp.x;
+    float y=p.y-frontLamp.y+z*.0528;
     vec2 beam=vec2(x,y*2.72)/(.28+.47*z);
     float edge=1.-smoothstep(.13,1.,dot(beam,beam));
     float cut=1.-smoothstep(.11,.41,y/max(z,.3));
@@ -138,9 +102,9 @@ const shader=`
   }
   float taillights(vec3 p,vec4 pose){
     vec2 r=p.xz-pose.xy;
-    float z=dot(r,pose.wz)-${lights.rear[2]};
-    float x=abs(dot(r,vec2(pose.z,-pose.w)))-${lights.rear[0]};
-    vec3 d=vec3(x,p.y-${lights.rear[1]},z);
+    float z=dot(r,pose.wz)-backLamp.z;
+    float x=abs(dot(r,vec2(pose.z,-pose.w)))-backLamp.x;
+    vec3 d=vec3(x,p.y-backLamp.y,z);
     return smoothstep(-.23,.09,z)/(1.+6.7*dot(d,d));
   }
   void main(){
@@ -240,6 +204,7 @@ export function atmosphere(type,weather,key,depth,volume,mist,dust){
   const result=new T.WebGLRenderTarget(2,2,{type,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
   const scene=new T.Scene()
   const u={
+    frontLamp:{value:new T.Vector3()},backLamp:{value:new T.Vector3()},
     eddyTex:{value:vortices()},depthTex:{value:depth},scatterVolume:{value:volume},noiseTex:{value:noise()},
     sunDepth:{value:null},sunMatrix:{value:key.shadow.matrix},eye:{value:new T.Vector3()},
     sun:{value:sun},origin:{value:new T.Vector3(...AIR.base)},extent:{value:new T.Vector3(...AIR.span)},
@@ -264,6 +229,9 @@ export function atmosphere(type,weather,key,depth,volume,mist,dust){
       u.time.value=time
       u.sampleShift.value=sample*.6180339887
       u.electric.value=weather.electric
+      const optics=car.spec?.lights??lights
+      u.frontLamp.value.fromArray(optics.front)
+      u.backLamp.value.fromArray(optics.rear)
       u.motor.value.set(car.x,car.z,Math.cos(car.heading),Math.sin(car.heading))
       u.sunDepth.value=key.shadow.map?.texture||null
       u.eye.value.setFromMatrixPosition(camera.matrixWorld)

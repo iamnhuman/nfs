@@ -80,6 +80,20 @@ export class DriveAudio {
     }
   }
 
+  selectEngine(spec) {
+    this.classic=spec.id==='a80'
+    this.gear=1
+    this.spool=this.throttle=this.cut=this.nextHit=0
+    if(this.cylinders===spec.cylinders)return
+    this.cylinders=spec.cylinders
+    if(!this.ctx)return
+    const [exhaust,intake]=engineBuffers(this.ctx,this.cylinders)
+    for(const loop of [this.engine,this.secondEngine,this.intake])loop.close()
+    this.engine=this.layer('lowpass',.72,exhaust,this.ownPan)
+    this.secondEngine=this.layer('lowpass',.67,exhaust,this.partnerPan)
+    this.intake=this.layer('lowpass',1.2,intake,this.ownPan)
+  }
+
   setMuted(muted) {
     this.muted = muted
     this.volume()
@@ -172,11 +186,18 @@ export class DriveAudio {
     gain.gain.value = 0
     source.connect(filter).connect(gain).connect(destination)
     source.start(0, buffer === this.noise ? Math.random() * buffer.duration : 0)
-    return (time, hz, level, rate) => {
+    const play = (time, hz, level, rate) => {
       if (rate) source.playbackRate.setTargetAtTime(rate, time, 0.023)
       filter.frequency.setTargetAtTime(hz, time, 0.035)
       gain.gain.setTargetAtTime(level, time, 0.02)
     }
+    play.close=()=>{
+      const t=this.ctx.currentTime
+      gain.gain.setTargetAtTime(0,t,.009)
+      source.onended=()=>{source.disconnect?.();filter.disconnect?.();gain.disconnect?.()}
+      source.stop(t+.06)
+    }
+    return play
   }
 
   // Short pitch sweeps for the dump valve, exhaust crackle and impacts.
@@ -213,12 +234,27 @@ export class DriveAudio {
     this.burst(t + 0.04, 3800, 850, 0.4, 0.57 * force)
   }
 
-  footfall(volume) {
+  warning() {
     if(!this.ctx||this.paused||this.muted)return
     const t=this.ctx.currentTime
-    this.burst(t,76,32,1.34,.27*volume,true)
-    this.burst(t+.024,206,49,1.73,1.79*volume)
-    this.burst(t+.061,510,109,.43,.55*volume)
+    this.burst(t,176,83,.39,.19,true)
+    this.burst(t+.12,264,131,.47,.13,true)
+    this.burst(t+.02,967,167,.45,.39)
+  }
+
+  footfall(volume,water=false) {
+    if(!this.ctx||this.paused||this.muted)return
+    const t=this.ctx.currentTime
+    if(water){
+      // Low pressure front, spray, then the delayed wash of falling water.
+      this.burst(t,58,29,.95,.15*volume,true)
+      this.burst(t+.02,440,104,1.21,1.46*volume)
+      this.burst(t+.19,3800,645,1.45,.45*volume)
+    }else{
+      this.burst(t,76,32,1.34,.27*volume,true)
+      this.burst(t+.024,206,49,1.73,1.79*volume)
+      this.burst(t+.061,1370,109,.43,.55*volume)
+    }
   }
 
   bellow(volume,release=false) {
@@ -257,7 +293,7 @@ export class DriveAudio {
     this.room.gain.setTargetAtTime(.42*room, t, .108)
     this.cabin.frequency.setTargetAtTime(inside ? 3550 : Math.min(17400,this.ctx.sampleRate*.45),t,.055)
     const rpm = Math.max(650, car.rpm)
-    const rev = clamp(rpm / 8000)
+    const rev = clamp(rpm / ((car.spec?.tune.redline??7800)+200))
     const speed = clamp(car.speed / 65)
     const nitro = car.boosting ? 1 : 0
     const shift = car.gear > this.gear && this.gear > 0
@@ -276,7 +312,7 @@ export class DriveAudio {
     this.gear = car.gear
     this.throttle = throttle
     const load = t < this.cut ? 0 : car.gear === -1 ? brake : throttle
-    this.spool += (load * clamp((rev - 0.18) * 1.7) - this.spool) * (1 - Math.exp(-dt * 5))
+    this.spool += (load * clamp((rev - 0.18) * 1.7) - this.spool) * (1 - Math.exp(-dt * (this.classic?3.27:5)))
 
     const origin=listener?.position||car
     const viewYaw=listener?.heading??car.heading
@@ -295,11 +331,11 @@ export class DriveAudio {
     this.ownPan.pan.setTargetAtTime(stereo,t,.055)
     this.ownGain.gain.setTargetAtTime(gain,t,.055)
     const rate = rpm / 3600 * (1 + (0.015 - 0.012 * rev) * Math.sin(17 * t))*doppler*pitchScale
-    this.engine(t, 340 + 1680 * rev + 550 * load, 0.2 + 0.19 * load + 0.07 * rev, rate)
+    this.engine(t, 340 + (this.classic?1340:1680) * rev + 550 * load, 0.2 + 0.19 * load + 0.07 * rev, rate)
     this.intake(t, 230 + 640 * rev, 0.08 + 0.23 * load, rate)
     this.combustion(t, 440 + 1170 * rev, 0.05 + 0.34 * rev * load + 0.25 * nitro)
     this.turbo(t, 1500 + 2300 * this.spool, 0.14 * this.spool + 0.46 * nitro)
-    this.whistle.frequency.setTargetAtTime(920 + 2070 * this.spool, t, 0.09)
+    this.whistle.frequency.setTargetAtTime((this.classic?697:920) + (this.classic?1680:2070) * this.spool, t, 0.09)
     this.whistleGain.gain.setTargetAtTime(0.012 * this.spool, t, 0.08)
     this.road(t, 370 + speed * 1100, 0.43 * speed + 0.22 * nitro)
     this.rain(t, inside ? 1870 : 3520, (.096-.065*room)*rain)

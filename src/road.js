@@ -4,7 +4,10 @@ import { stopLamp } from './rolling.js'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { GRID,HALF_WIDTH,gantries } from './track.js'
 import { Conditions } from './conditions.js'
+import {treadGLSL} from './pursuit.js'
+import {toeReach} from './stride.js'
 import { LIGHT } from './bake-layout.js'
+import {contactUV} from './vehicle-light.js'
 
 // Encode the distance to the nearest painted sign. Step boundaries fall
 // midway between gantries, always outside the visible part of an arrow.
@@ -14,21 +17,27 @@ const arrowStation=gantries.slice(1).reduce((s,m,i)=>
 // The reflector's local XY plane becomes the XZ driving surface. U is lateral
 // distance and V follows the arc, so the paint and tyre grooves bend with it.
 function ribbon(track) {
-  const pos=[], uv=[], indices=[]
+  const pos=[], uv=[], indices=[],columns=19
   for (let i=0;i<=track.points.length;i++) {
     const m = i*track.step
-    for(const side of [-1,1]){
-      const x = side*(HALF_WIDTH+.08)
+    for(let j=0;j<columns;j++){
+      const x = (2*j/(columns-1)-1)*(HALF_WIDTH+.08)
       const p = track.at(m,x)
       pos.push(p.x,-p.z,0)
       uv.push(x,m)
     }
-    const k=2*i
-    if (i) indices.push(k-2,k-1,k,k,k-1,k+1)
+    if(i)for(let j=1;j<columns;j++){
+      const k=i*columns+j
+      indices.push(k-columns-1,k-columns,k-1,k-1,k-columns,k)
+    }
   }
   const geo = new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  // The same pressure field deforms the surface and drives fracture of the
+  // paint, aggregate and water film. No additional texture unit is needed.
+  geo.setAttribute('pressure',new T.BufferAttribute(new Uint8Array(pos.length/3),1,true).setUsage(T.DynamicDrawUsage))
+  geo.attributes.position.setUsage(T.DynamicDrawUsage)
   geo.setIndex(indices)
   geo.computeVertexNormals()
   return geo
@@ -44,9 +53,11 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
   // virtual camera keeps cables, window bars and illuminated signs from
   // oscillating between mirror pixels when the driver is stationary.
   const reflect=road.onBeforeRender
-  const focalScale={value:1}
+  const focalScale={value:1},pursuitView={value:false}
   const mirrorDepthParams={value:new T.Vector2(0,.5*clipBias)}
   road.onBeforeRender=function(renderer,scene,camera){
+    pursuitView.value=camera.userData?.pursuitView===true
+    if(pursuitView.value)return
     const p=camera.projectionMatrix.elements
     focalScale.value=.5*Math.abs(p[5])
     const x=p[8],y=p[9]
@@ -63,6 +74,9 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
   mirror.texture.minFilter = T.LinearMipmapLinearFilter
   const {textureMatrix,tDiffuse} = road.material.uniforms
   const pose = new T.Vector4()
+  const stamp=new T.Vector4(),threat=new T.Vector4()
+  const pads=[new T.Vector4(),new T.Vector4()],load=new T.Vector2()
+  const chassis=new T.Vector2(),tailPose=new T.Vector2(),groundMap={value:null}
   const partnerPose=new T.Vector4(),partnerState=new T.Vector2()
   const brake = {value:0},clock={value:0}
   road.material = new T.MeshStandardMaterial({
@@ -72,22 +86,27 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
   for(const t of [maps.asphalt,maps.roughness,maps.normal]) t.repeat.setScalar(1/5.1)
   road.material.onBeforeCompile = shader=>{
     Object.assign(shader.uniforms,{
-      mirrorDepthParams,mirrorDepth:{value:mirror.depthTexture},
+      pursuitView,mirrorDepthParams,mirrorDepth:{value:mirror.depthTexture},
       textureMatrix,mirrorTex:tDiffuse,oldTar:{value:maps.cracks},pose:{value:pose},brake,clock,focalScale,
       climate:weather.uniform,
+      stamp:{value:stamp},threat:{value:threat},pads:{value:pads},padLoad:{value:load},
+      chassis:{value:chassis},tailPose:{value:tailPose},groundMap,
       plumeShadow:{value:mist?.shadow.texture??null},
       mistOrigin:mist?.uniforms.mistOrigin??{value:new T.Vector3()},
       mistActive:mist?.uniforms.mistActive??{value:false},
       partnerPose:{value:partnerPose},partnerState:{value:partnerState},
     })
     shader.vertexShader = `
+      attribute float pressure;
       uniform mat4 textureMatrix;
       varying vec4 projMirror;
       varying vec2 lane;
       varying vec2 roadXZ;
+      varying float crush;
     `+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
-      projMirror = textureMatrix * vec4(position,1.);
+      crush=pressure;
+      projMirror = textureMatrix * vec4(position.xy,0.,1.);
       lane = uv;
       roadXZ = vec2(position.x,-position.y);
     `)
@@ -95,9 +114,51 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       uniform sampler2D mirrorTex,mirrorDepth;
       uniform vec2 mirrorDepthParams;
       uniform sampler2D oldTar,plumeShadow;
-      uniform bool mistActive;
+      uniform bool mistActive,pursuitView;
       uniform vec3 mistOrigin;
       uniform vec4 pose;
+      uniform vec4 stamp,threat;
+      uniform vec2 tailPose,chassis;
+      uniform sampler2D groundMap;
+      ${contactUV}
+      uniform vec4 pads[2];
+      uniform vec2 padLoad;
+      float footprintShade(vec2 world,vec4 pad,float side,float load){
+        vec2 offset=world-pad.xy;
+        if(load<=0.||dot(offset,offset)>620.)return 1.;
+        vec2 p=vec2(dot(offset,pad.zw*vec2(1.,-1.))*side,-dot(offset,pad.wz));
+        float d=20.;
+        ${treadGLSL}
+        float penumbra=1.-smoothstep(.54,2.18-.76*load,d);
+        return 1.-load*(.52*penumbra+.35*(1.-smoothstep(.76,1.08,d)));
+      }
+      vec3 strikeZone(vec3 light,vec2 world,float grit,float water){
+        if(threat.x==0.)return light;
+        vec2 axis=stamp.zw;
+        vec2 delta=world-stamp.xy;
+        vec2 p=vec2(dot(delta,axis*vec2(1.,-1.))*threat.x,-dot(delta,axis.yx));
+        float d=20.;
+        ${treadGLSL}
+        float u=threat.y,age=threat.z;
+        float aa=max(.008,fwidth(d)*.66);
+        float insole=1.-smoothstep(1.-aa,1.+aa,d);
+        float ring=1.-smoothstep(.018,.034+aa,abs(1.-d));
+        if(padLoad.x+padLoad.y==0.)light*=1.-.7*insole*smoothstep(-.61,.026,age)*(1.-smoothstep(.28,.76,age));
+        float rise=smoothstep(0.,.087,u)*(1.-smoothstep(-.09,.035,age));
+        // One contracting perimeter, a wash inside the sole and fine
+        // diagonal hatch marks. Filter each against its projected width.
+        float line=p.x*.38+p.y*.338;
+        float stripe=smoothstep(.65,.96,cos(6.283185*line))*(1.-smoothstep(.21,.56,fwidth(line)));
+        float r=abs(d-(1.+.39*(1.-u)));
+        vec3 heat=vec3(1.,.115+.167*(1.-u),.022);
+        light=mix(light,light*vec3(.86,.48,.36),rise*insole);
+        light+=heat*(.53+.58*grit)*rise*((.21+.31*u+.26*stripe)*insole+
+          2.17*ring+.81*(1.-smoothstep(.009,.032+aa,r))+.17*exp(-5.*abs(d-1.)));
+        float edge=abs(length(p*vec2(1.,.94))-9.8-max(age,0.)*28.);
+        float ripple=smoothstep(-.018,.045,age)*(1.-smoothstep(.07,.76,age));
+        light+=vec3(.77,.86,.94)*ripple*(.32+water)*grit*(1.-smoothstep(.13,.93,edge));
+        return light;
+      }
       uniform vec4 partnerPose;
       uniform vec2 partnerState;
       uniform float brake,clock,focalScale;
@@ -105,6 +166,7 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       varying vec4 projMirror;
       varying vec2 lane;
       varying vec2 roadXZ;
+      varying float crush;
       // Integrate the wet layer over the ray footprint independently of the
       // albedo. The small stones need much less filtering than their glints.
       // The regularisation radius is in metres, not screen-space pixels.
@@ -143,11 +205,13 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       vec3 footprint(vec3 lit,vec4 frame,float stopping){
         vec2 delta=roadXZ-frame.xy;
         vec2 local=vec2(dot(delta,frame.zw),dot(delta,vec2(-frame.w,frame.z)));
-        float d=length(vec2(max(abs(local.x)-.68,0.),max(abs(local.y)-1.63,0.)));
-        vec2 patchOffset=vec2((abs(local.x)-${axle.halfTrack})*.83,abs(local.y)-${axle.rear});
-        float contact=smoothstep(.08,.267,length(patchOffset));
-        lit*=(.128+.872*smoothstep(.07,.77,d))*(.042+.958*contact);
-        vec2 rear=vec2((abs(local.x)-${lights.rear[0]})*1.7,(local.y-2.57)*.68);
+        // Sample the baked solid angle of the actual wheels and floorpan.
+        // Fade only at the outermost texels to hide the receiver boundary.
+        vec2 uv=footprintUV(local);
+        float access=texture2D(groundMap,uv).r;
+        float edge=max(abs(uv.x-.5),abs(uv.y-.5));
+        lit*=mix(.018+.982*access*access,1.,smoothstep(.411,.5,edge));
+        vec2 rear=vec2((abs(local.x)-tailPose.x)*1.7,(local.y-tailPose.y-.348)*.68);
         lit+=vec3(.156,.001,.0003)*exp(-dot(rear,rear)*1.8)*(.45+stopping);
         return lit;
       }
@@ -165,7 +229,7 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
         vec3 p=vec3(start.x,origin.y-.455,start.y);
         d.xz=turn*d.xz;
         vec3 inv=(2.*step(vec3(0.),d)-1.)/max(abs(d),vec3(.00001));
-        vec3 extent=vec3(${body.halfWidth},.37,${body.halfLength});
+        vec3 extent=vec3(chassis.x,.37,chassis.y);
         vec3 A=(-extent-p)*inv,B=(extent-p)*inv;
         vec3 lo=min(A,B),hi=max(A,B);
         float enter=max(0.,max(max(lo.x,lo.y),lo.z));
@@ -176,6 +240,18 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
         vec3 j=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
         j+=dot(j,j.yzx+33.33);
         return fract((j.xxy+j.yzz)*j.zyx);
+      }
+      // Closest two fragments in a displaced Voronoi field. The gap
+      // narrows with distance to keep the split paint stable in motion.
+      float crackField(vec2 uv,float width){
+        vec2 f=fract(uv),cell=floor(uv),pair=vec2(5.);
+        for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+          vec2 g=vec2(i,j);
+          vec2 h=g+.13+.74*scatter(cell+g).xy-f;
+          float d=dot(h,h);
+          pair=vec2(min(pair.x,d),min(pair.y,max(d,pair.x)));
+        }
+        return 1.-smoothstep(.006,.036+width,sqrt(pair.y)-sqrt(pair.x));
       }
       // A tapered travelling ring, zero at the cell boundary. Two independent
       // sets of impacts avoid lockstep repeated circles when standing still.
@@ -284,19 +360,34 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       // Water runs into the expansion seal and into low ground by the curb.
       water=max(water,join*.82)*(1.-rim);
       float curbAO = 1.-.84*smoothstep(9.48,10.54,x);
+      float broken=0.;
+      if(crush>.015){
+        float amount=smoothstep(.04,.66,crush+(cracked.g-.5)*.23);
+        vec2 uv=roadXZ*.704+(filmAggregate.bg-.5)*.088;
+        float seam=crackField(uv,min(.24,(pixel+gauge)*.44))*closeRange;
+        float rim=1.-smoothstep(.0,.23,abs(crush-.43));
+        float gravel=smoothstep(.19,.81,cracked.r+.54*grit-.37);
+        vec3 stone=vec3(.037,.035,.036)+gravel*vec3(.098,.083,.075);
+        broken=amount*(.77+.23*gravel);
+        diffuseColor.rgb=mix(diffuseColor.rgb,stone,.87*broken);
+        diffuseColor.rgb*=1.-amount*seam*.9-.35*rim;
+        diffuseColor.rgb=max(diffuseColor.rgb,vec3(.002));
+        water*=1.-.74*broken;
+      }
       diffuseColor.rgb *= curbAO;
     `).replace('#include <roughnessmap_fragment>',`
       float roughnessFactor=clamp(.605+1.58*(grit-.925)-.121*damp-.291*water+paint*.19
         +.091*asphaltPatch-.117*tarCoat+(1.-water)*(.053*dampStrip-.038*pathPressure),.177,.89);
       roughnessFactor=mix(roughnessFactor,.331,steelEdge);
       roughnessFactor=mix(roughnessFactor,.316+.54*inset*slots,rim);
+      roughnessFactor=mix(roughnessFactor,.91,broken);
     `).replace('#include <metalnessmap_fragment>',`
       #include <metalnessmap_fragment>
       metalnessFactor+=max(.66*rim*(1.-slots*inset),.67*steelEdge);
     `).replace('#include <normal_fragment_maps>',`
       vec3 roadPlanar=normal;
       vec3 aggregate=filmSample(normalMap,vNormalMapUv,vec2(1./5.1),radius).xyz*2.-1.;
-      normal=normalize(tbn*vec3(aggregate.xy*normalScale,aggregate.z));
+      normal=normalize(tbn*vec3(aggregate.xy*normalScale*(1.+2.1*broken),aggregate.z));
       vec3 disturbance=mat3(viewMatrix)*vec3(splash.x,0.,splash.y);
       normal=normalize(mix(normal,roadPlanar,max(water*.89,.61*steelEdge))+disturbance*.068);
       // Include unresolved slope energy. A derivative of the post-filter
@@ -307,6 +398,7 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       roughnessFactor=sqrt(sqrt(pow4(roughnessFactor)+variance));
     `).replace('#include <opaque_fragment>',`
       vec2 q = projMirror.xy/projMirror.w;
+      if(!pursuitView){
       vec3 layerNormal=normalize(mix(roadPlanar,normal,.42));
       float grazing = 1.-clamp(dot(layerNormal,normalize(vViewPosition)),0.,1.);
       vec2 grain = aggregate.xy*.5;
@@ -328,23 +420,45 @@ export function makeRoad(scene,track,maps,weather=new Conditions(),mist=null) {
       reflected/=1.+.115*max(max(reflected.r,reflected.g),reflected.b);
       float fresnel = .049+.87*pow(grazing,3.64);
       float gloss = clamp((.16+.255*damp+water*.51)*(1.-paint*.37),.1,.98)*(1.-.935*slots*inset);
-      outgoingLight = mix(outgoingLight,reflected*curbAO,fresnel*gloss);
+      outgoingLight = mix(outgoingLight,reflected*curbAO,fresnel*gloss*(1.-.89*broken));
+      }
       // Recessed studs return more incident light at night. No additional
       // subpixel geometry or unfiltered self-illuminated fragment.
       outgoingLight+=vec3(.73,.705,.546)*eye*(.24+.63*climate.x);
       // The sprung body casts a diffuse footprint and four tight contacts.
       outgoingLight=footprint(outgoingLight,pose,brake);
       if(partnerState.x>.5)outgoingLight=footprint(outgoingLight,partnerPose,partnerState.y);
+      outgoingLight*=footprintShade(roadXZ,pads[0],-1.,padLoad.x)*footprintShade(roadXZ,pads[1],1.,padLoad.y);
+      outgoingLight=strikeZone(outgoingLight,roadXZ,filmAggregate.g,water);
       #include <opaque_fragment>
       // Given mirror depth d, alpha is 1 - W(road) / W(reflected object).
       // It encodes parallax directly, bounded even at the horizon. Leave
       // alpha = 1 for opaque objects and the conventional fallback.
-      float d=texture2D(mirrorDepth,q).r-mirrorDepthParams.y;
-      gl_FragColor.a=clamp(d*projMirror.w*mirrorDepthParams.x,0.,.986);
+      if(!pursuitView){
+        float d=texture2D(mirrorDepth,q).r-mirrorDepthParams.y;
+        gl_FragColor.a=clamp(d*projMirror.w*mirrorDepthParams.x,0.,.986);
+      }
     `)
   }
   scene.add(road)
-  return {road,mirror,update(car,input,time=0,tandem){
+  return {road,mirror,update(car,input,time=0,tandem,hunt=null,contactMap=null){
+    for(let i=0;i<2;i++){
+      const foot=hunt?.feet?.[i]
+      load.setComponent(i,foot?1-T.MathUtils.smoothstep(Math.abs(foot.y),.7,14):0)
+      if(!foot)continue
+      const c=Math.cos(foot.heading),s=Math.sin(foot.heading)
+      pads[i].set(foot.x-toeReach*s,foot.z-toeReach*c,c,s)
+    }
+    const goal=hunt?.target
+    if(goal){
+      const dt=hunt.time-goal.hit
+      stamp.set(goal.x,goal.z,goal.c,goal.s)
+      threat.set(goal.side,T.MathUtils.clamp(1+dt/goal.lead,0,1),dt,0)
+    }else threat.x=0
+    const size=car.spec?.body??body,rear=(car.spec?.lights??lights).rear
+    groundMap.value=contactMap
+    chassis.set(size.halfWidth,size.halfLength)
+    tailPose.set(rear[0],rear[2])
     clock.value=time
     pose.set(car.x,car.z,Math.cos(car.heading),-Math.sin(car.heading))
     brake.value=stopLamp(car,input)

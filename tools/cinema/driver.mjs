@@ -9,9 +9,9 @@ import {pathToFileURL} from 'node:url'
 
 export const step=1/120
 export class Driver extends Pilot {
-  constructor(track,rain=0,launch=0,origin=GRID){
+  constructor(track,rain=0,launch=0,origin=GRID,spec){
     super(track)
-    this.car=new CarDynamics()
+    this.car=new CarDynamics(spec)
     const spawn=track.at(origin)
     this.car.reset(spawn.x,spawn.z,spawn.heading)
     this.rain=rain
@@ -41,8 +41,8 @@ export class Driver extends Pilot {
     this.harbour.tick(this.cursor.m,this.time,input.throttle>0||car.speed>.1)
   }
 }
-export function drive(track,rain=0,launch=0,tail=0,origin=GRID){
-  const driver=new Driver(track,rain,launch,origin)
+export function drive(track,rain=0,launch=0,tail=0,origin=GRID,spec){
+  const driver=new Driver(track,rain,launch,origin,spec)
   const states=[]
   let finish=null
   do{

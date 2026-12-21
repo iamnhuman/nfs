@@ -61,7 +61,10 @@ export const splashWaves=/* glsl */`
       if(hit.w<=0.)break;
       vec2 r=p-hit.xy;
       float d=length(r),t=hit.z;
-      float center=d-t*3.68;
+      // A walking foot displaces a broad annulus around the ankle. Small
+      // falling slabs enter as point sources with energy capped at 1.32.
+      float wide=step(1.5,hit.w);
+      float center=d-t*3.68-wide*8.85;
       if(center>10.)continue;
       float halfWidth=2.32+t*.69;
       float k=1.72/(1.+.16*t);
@@ -70,7 +73,7 @@ export const splashWaves=/* glsl */`
       float crest=sin(k*(d-5.21*t));
       float gradient=packet*.218*crest/sqrt(1.+d*.47);
       slope+=r*(gradient/max(.1,d))*(1.-smoothstep(.42,2.75,k*footprint));
-      float wash=exp(-d*d/(6.1+7.62*t))*a*exp(-t*.53);
+      float wash=exp(-d*d/(6.1+7.62*t+wide*95.))*a*exp(-t*.53);
       trail.x+=smoothstep(.17,.73,foamSeed)*(.86*packet*(.69+.31*crest)+wash);
       trail.y+=packet*.48+wash;
     }
@@ -116,6 +119,7 @@ function crown(scene,entries,weather,small){
         float v=feed.y*contact.w;
         float y=(4.4+5.6*h)*v*t-4.905*t*t;
         vec2 jet=position.xz*((1.61+2.8*h)*t+.38)*(.46+.54*v);
+        jet+=position.xz*(8.72+feed.y-.85)*step(1.5,contact.w);
         pos=vec3(contact.x+jet.x+.48*t*t,${seaLevel}+y,contact.y+jet.y);
         foam=vec3(h,t,v);
         gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
@@ -144,9 +148,17 @@ function crown(scene,entries,weather,small){
 export function splash(scene,plans,events,weather,small,entries=wavelets()){
   const hits=waterEntries(plans,events)
   const mesh=crown(scene,entries,weather,small)
-  return t=>{
+  return (t,walk,count,now)=>{
     let active=0,above=false
+    for(let i=count-1;i>=0&&active<entries.length;i--){
+      const step=walk[i],age=now-step.time
+      if(age>=7.6)break
+      if(age<0||step.base!==seaLevel)continue
+      entries[active++].set(step.x,step.z,age,1.62)
+      if(age<3.3)above=true
+    }
     for(const h of hits){
+      if(active===entries.length)break
       const age=t-h.at
       if(age<0||age>=7.6)continue
       entries[active++].set(h.x,h.z,age,h.energy)

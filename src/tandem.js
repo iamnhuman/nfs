@@ -11,12 +11,13 @@ export function gap(a,b,length){
 // release the contact, and exchange a damped normal impulse at equal mass.
 export function collide(a,b){
   const dx=b.x-a.x,dz=b.z-a.z
-  if(dx*dx+dz*dz>body.length**2+body.width**2)return 0
+  const A=a.spec?.body??body,B=b.spec?.body??body
+  if(dx*dx+dz*dz>(A.halfLength+B.halfLength)**2+(A.halfWidth+B.halfWidth)**2)return 0
   const ac=Math.cos(a.heading),as=Math.sin(a.heading)
   const bc=Math.cos(b.heading),bs=Math.sin(b.heading)
   const cos=Math.abs(ac*bc+as*bs),sin=Math.abs(as*bc-ac*bs)
-  const width=body.halfWidth*(1+cos)+body.halfLength*sin
-  const depth=body.halfLength*(1+cos)+body.halfWidth*sin
+  const width=(a,b)=>a.halfWidth+b.halfWidth*cos+b.halfLength*sin
+  const depth=(a,b)=>a.halfLength+b.halfLength*cos+b.halfWidth*sin
   let overlap=Infinity,nx=0,nz=0
   function separate(x,z,span){
     const d=x*dx+z*dz
@@ -28,7 +29,8 @@ export function collide(a,b){
     }
     return false
   }
-  if(separate(ac,-as,width)||separate(bc,-bs,width)||separate(as,ac,depth)||separate(bs,bc,depth))return 0
+  if(separate(ac,-as,width(A,B))||separate(bc,-bs,width(B,A))||
+     separate(as,ac,depth(A,B))||separate(bs,bc,depth(B,A)))return 0
   const offset=overlap*.5+.001
   a.x-=offset*nx;a.z-=offset*nz;b.x+=offset*nx;b.z+=offset*nz
   const impact=Math.max(0,(a.vx-b.vx)*nx+(a.vz-b.vz)*nz)
@@ -57,6 +59,7 @@ export class Tandem{
     this.near=false
     this.hold=this.cooldown=this.time=0
     const p=this.track.at(cursor.m+13,-2.25)
+    if(player.spec)this.car.spec=player.spec
     this.car.reset(p.x,p.z,p.heading)
     const speed=this.car.speed=player.speed
     this.car.vx=-Math.sin(p.heading)*speed
@@ -83,7 +86,7 @@ export class Tandem{
     // A closing car can take the inside line in the wet hairpin. Ease off
     // the leader's speed cap before their two long noses overlap. This is
     // still a pedal command, capped by the same lateral grip as the player.
-    const closing=lead>0?clamp((body.length+9-lead)/6,0,1):0
+    const closing=lead>0?clamp(((car.spec?.body??body).length+9-lead)/6,0,1):0
     const escape=closing*clamp(player.speed-car.speed+.8,0,2.4)
     const goal=Math.min(maxSpeed+escape,pace)
     input.steer=clamp(2.64*target,-1,1)

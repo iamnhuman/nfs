@@ -59,10 +59,11 @@ export function picture(mode,arg,fps){
       const cut=realStart||previous!==lens&&!(previous==='shaft'&&lens==='strait')
       previous=view=lens
       const wet=Number(sky===1)
-      const states=cache[wet]??=drive(track,wet,0,lap?2:0,lap?GRID:0).states
+      const states=cache[wet]??=drive(track,wet,0,lap?2:0,lap?GRID:0,this.fixedPath?undefined:this.vehicle).states
       shotTime=source+(t-from)*rate
       const sampled=sample(states,shotTime)
       Object.assign(car,sampled.car)
+      if(this.vehicle)car.spec=this.vehicle
       const {input}=sampled
       if(shotTime<0){
         car.rpm=1000+560*Math.exp(-((shotTime+1.33)**2)/.019)+2240*Math.exp(-((shotTime+.48)**2)/.051)

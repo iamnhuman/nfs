@@ -9,14 +9,15 @@ export function stopLamp(car,input){
 }
 
 export function frontRate(car){
-  return car.speed/axle.radius*Math.sign(car.gear)
+  const wheels=car.spec?.axle??axle
+  return car.speed/(wheels.frontRadius??wheels.radius)*Math.sign(car.gear)
 }
 
 export function wheelExposure(out,car,seconds){
   if(!car||seconds<=0)return out.set(1,0,0,0)
-  // A full period of these ten spokes gives a uniform disk. Sampling
+  // A full period of these spokes gives a uniform disk. Sampling
   // beyond that would just reintroduce repeated images at high revs.
-  const cap=2*Math.PI/axle.spokes
+  const cap=2*Math.PI/(car.spec?.axle??axle).spokes
   const sweep=rate=>Math.min(cap,Math.max(-cap,rate*seconds))
   return out.set(Math.cos(car.steerAngle),Math.sin(car.steerAngle),sweep(frontRate(car)),sweep(car.wheelSpin))
 }
@@ -25,7 +26,8 @@ export function wheelExposure(out,car,seconds){
 // fragments near a wheel pay for the arc. Depth rejects foreground bodywork
 // and samples beyond the back of the rim. No additional render target.
 export const rollingShutter=/* glsl */`
-  uniform vec4 rollMain,rollOther;
+  uniform vec4 rollMain,rollOther,axleFrame;
+  uniform vec3 tyres;
   uniform vec3 opticOrigin;
   uniform mat4 currentVP;
   bool spinWheel(vec3 p,vec4 frame,vec4 roll,vec2 uv,vec2 velocity,float z,inout vec3 color){
@@ -35,15 +37,16 @@ export const rollingShutter=/* glsl */`
     float sweep=front?roll.z:roll.w;
     if(abs(sweep)<.026)return false;
     float side=sign(dot(offset,vx));
-    vec2 hub=vx*side*${axle.halfTrack}+vz*(front?${axle.front}:${axle.rear});
+    vec2 hub=vx*side*axleFrame.x+vz*(front?axleFrame.y:axleFrame.z);
     vec2 longitudinal=front?vz*roll.x+vx*roll.y:vz;
     vec2 wheel=offset-hub;
     vec2 axleDir=vec2(longitudinal.y,-longitudinal.x);
     float lateral=dot(wheel,axleDir);
-    vec2 radial=vec2(p.y-${axle.height},dot(wheel,longitudinal));
+    float outer=front?tyres.z:axleFrame.w;
+    vec2 radial=vec2(p.y-outer,dot(wheel,longitudinal));
     float radius=length(radial);
-    float halfWidth=front?${axle.frontWidth*.5}:${axle.rearWidth*.5};
-    if(abs(lateral)>halfWidth+.006||radius>${axle.radius}+.003||radius<.016)return false;
+    float halfWidth=front?tyres.x:tyres.y;
+    if(abs(lateral)>halfWidth+.006||radius>outer+.003||radius<.016)return false;
     // Through a gap in the spokes the depth belongs to the stationary brake
     // disc, or even the inside of the barrel. Move those samples along their
     // view ray to the face of the spokes before spinning them. This prevents
@@ -56,7 +59,7 @@ export const rollingShutter=/* glsl */`
     faceStep*=tilt*(1.-smoothstep(.18,.232,radius));
     radial+=vec2(viewRay.y,dot(viewRay.xz,longitudinal))*faceStep;
     z*=1.+faceStep;
-    float mask=(1.-smoothstep(.332,.353,radius))*(1.-smoothstep(halfWidth-.011,halfWidth+.006,abs(lateral)));
+    float mask=(1.-smoothstep(outer-.018,outer+.003,radius))*(1.-smoothstep(halfWidth-.011,halfWidth+.006,abs(lateral)));
     mask*=smoothstep(.026,.093,abs(sweep))*smoothstep(.016,.05,radius);
     if(mask<.004)return false;
     const int segments=16;

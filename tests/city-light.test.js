@@ -81,3 +81,27 @@ test('navigation beacons share one bounded, camera-filtered quad batch',()=>{
   for(const attribute of Object.values(signals.geometry.attributes))
     assert.ok(attribute.array.every(Number.isFinite))
 })
+
+test('transmission tower has lit observation rooms and independently shaded members and caps',()=>{
+  const mesh=city.getObjectByName('Skyline / tower / 0')
+  const {geometry:g}=mesh
+  g.computeBoundingBox()
+  assert.ok(g.boundingBox.max.y>180&&g.boundingBox.min.y< -4.7)
+  const {position:p,normal:n,faceStyle:s,facadePixel:uv}=g.attributes
+  facadeLight(city,bytes)
+  const windows=[0,0,0],a=new T.Vector3(),b=a.clone()
+  let members=0
+  for(let i=0;i<p.count;i+=4){
+    for(let j=i;j<i+4;j++)assert.ok(a.fromBufferAttribute(n,j).length()>.99)
+    if(s.getY(i)===1)windows[p.getY(i)<63?0:p.getY(i)<113?1:2]++
+    if(s.getX(i)<0)continue
+    members++
+    assert.ok(uv.getY(i)>0)
+    // The UV chart takes a parallelogram as input. Do not pass tapered
+    // window bays or an angled cap to the static irradiance mapper.
+    a.fromBufferAttribute(p,i).sub(b.fromBufferAttribute(p,i+1))
+    a.add(b.fromBufferAttribute(p,i+2)).sub(b.fromBufferAttribute(p,i+3))
+    assert.ok(a.length()<.0001)
+  }
+  assert.ok(members>1800&&windows.every(count=>count>60))
+})

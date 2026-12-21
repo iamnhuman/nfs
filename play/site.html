@@ -3,41 +3,59 @@ layout: null
 permalink: /index.html
 ---
 <!doctype html>
-<html data-public-root="./public/" data-light-version="b8adba7946b7" data-vehicle-version="fbfffa4108e7" lang="ru" prefix="og: https://ogp.me/ns#">
+<html data-public-root="./public/" data-light-version="89b0e57a11d0" data-vehicle-version="32e5ba592c7d" lang="ru" prefix="og: https://ogp.me/ns#">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#0a1018">
-  <title>Bayside GT — дрифт на Toyota GR Supra GT500</title>
-  <meta name="description" content="Заводи Toyota GR Supra GT500 и выходи на мокрую трассу японского порта. Проходи повороты в заносе один или в паре. Играй прямо в браузере.">
+  <title>Bayside GT — GR Supra A90, Supra Mk4 и GT500</title>
+  <meta name="description" content="Садись за руль GR Supra A90, Supra Mk4 или гоночной GT500. Дрифтуй по мокрой трассе, уходи из-под лап Годзиллы и бей рекорды порта.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Bayside GT">
   <meta property="og:locale" content="ru_RU">
-  <meta property="og:title" content="Bayside GT — дрифт на Toyota GR Supra GT500">
-  <meta property="og:description" content="Бери старт на мосту, пока Годзилла рушит башни порта. Веди GR Supra GT500 по мокрым улицам в одиночку или в парном дрифте.">
+  <meta property="og:title" content="Bayside GT — GR Supra A90, Supra Mk4 и GT500">
+  <meta property="og:description" content="Выбери свою Supra и уходи от Годзиллы по мокрой трассе. Уклоняйся от ударов и проходи повороты в заносе в одиночку или в паре.">
   <meta property="og:url" content="https://iamnhuman.github.io/nfs/">
-  <meta property="og:image" content="https://iamnhuman.github.io/nfs/public/bayside-gt.jpg?v=1c20779d4a2b">
-  <meta property="og:image:secure_url" content="https://iamnhuman.github.io/nfs/public/bayside-gt.jpg?v=1c20779d4a2b">
+  <meta property="og:image" content="https://iamnhuman.github.io/nfs/public/bayside-a90.jpg?v=8ea47368e6b8">
+  <meta property="og:image:secure_url" content="https://iamnhuman.github.io/nfs/public/bayside-a90.jpg?v=8ea47368e6b8">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Гоночная Toyota GR Supra GT500 в заносе на мокрой дороге. За мостом Годзилла обрушивает башню.">
+  <meta property="og:image:alt" content="Графитовая Toyota GR Supra A90 с красными зеркалами на мокром мосту в порту на закате. Вид сзади в три четверти.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Bayside GT — дрифт на Toyota GR Supra GT500">
-  <meta name="twitter:description" content="За рулём GR Supra GT500. Мокрые улицы японского порта, парный дрифт и Годзилла.">
-  <meta name="twitter:image" content="https://iamnhuman.github.io/nfs/public/bayside-gt.jpg?v=1c20779d4a2b">
-  <meta name="twitter:image:alt" content="Toyota GR Supra GT500 в заносе. На дальнем причале Годзилла рушит башню.">
+  <meta name="twitter:title" content="Bayside GT — GR Supra A90, Supra Mk4 и GT500">
+  <meta name="twitter:description" content="Выбери GR Supra A90, Supra Mk4 или GT500. Пройди мокрую трассу японского порта в заносе и уйди от Годзиллы.">
+  <meta name="twitter:image" content="https://iamnhuman.github.io/nfs/public/bayside-a90.jpg?v=8ea47368e6b8">
+  <meta name="twitter:image:alt" content="Графитовая Toyota GR Supra A90 с красными зеркалами на мокром мосту в порту на закате. Вид сзади в три четверти.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23ff5631' d='M12 6h8L9 34H1zM23 6h16L28 34H12z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./play/game.css?v=e7742ef16e06">
+  <link rel="stylesheet" href="./play/game.css?v=f134c8ea9a47">
 </head>
 <body>
-  <canvas id="world" aria-label="Bayside GT. Портовая трасса, Toyota GR Supra GT500"></canvas>
+  <canvas id="world" aria-label="Bayside GT. Портовая трасса, Toyota GR Supra GT500, A90 и Supra Mk4"></canvas>
   <div id="hud" hidden>
     <div id="run">
       <div class="brand"><i></i>BAYSIDE <span>GT</span></div>
       <div class="scoreline"><b id="score">0</b><em>DRIFT PTS</em></div>
       <div class="stat">Круг <span id="lap">01</span><span id="time">0:00.00</span></div>
       <div id="linkInfo" hidden>Тандем <b id="linkTime">0.00 с</b> · <span id="separation"></span></div>
+    </div>
+    <nav id="garage" aria-label="Выбор машины">
+      <div class="models">
+        <button id="startgt500" aria-label="GR Supra GT500" title="1 · GR Supra GT500">GT500</button>
+        <button id="starta90" aria-label="Дорожная GR Supra A90" title="2 · GR Supra A90">GR Supra <i>A90</i></button>
+        <button id="starta80" aria-label="Supra Mk4 A80" title="3 · Supra Mk4 A80">Supra <i>Mk4</i></button>
+      </div>
+      <div class="powertrain">
+        <span id="engineName" role="status"></span>
+        <span class="cycle">X · Сменить</span>
+        <button id="inspect" title="Осмотреть машину (O)" aria-pressed="false" aria-keyshortcuts="O">Осмотр</button>
+      </div>
+    </nav>
+    <div id="pursuit" hidden>
+      <div id="hunterFeed" aria-label="Годзилла в погоне">
+        <span id="range"></span><span id="escapes"></span>
+      </div>
+      <div id="dodge" hidden><b id="intent" role="status"></b><span id="countdown"></span><i id="impactGauge"></i></div>
     </div>
     <div id="tools">
       <button id="sound" title="Звук (M)" aria-label="Звук">
@@ -62,6 +80,7 @@ permalink: /index.html
       <div class="measure"><div id="grace"></div></div>
     </div>
     <div id="notice"></div>
+    <div id="orbitKeys"><span>Вращай мышью</span><span>Колесо · масштаб</span><span>H · скрыть меню</span><span>C · ракурс</span><span>W · ехать</span></div>
     <div id="keys">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Ехать</span>
       <span><kbd>Пробел</kbd>Ручник</span>
@@ -75,6 +94,20 @@ permalink: /index.html
       <div><button data-key="KeyS">Тормоз</button><button data-key="KeyW">Газ</button></div>
     </div>
   </div>
+  <section id="defeat" role="dialog" aria-labelledby="defeatTitle" aria-modal="true" hidden>
+    <div class="result">
+      <div class="brand"><i></i>BAYSIDE <span>GT</span></div>
+      <h1 id="defeatTitle">Поражение</h1>
+      <strong id="caughtCar"></strong>
+      <div class="lossStats">
+        <div>Время<b id="survival"></b></div>
+        <div>Уклонения<b id="survived"></b></div>
+        <div>Очки дрифта<b id="earned"></b></div>
+      </div>
+      <button id="again">Ещё заезд <kbd>R</kbd></button>
+      <button id="lastRun">Повтор удара <kbd>V</kbd></button>
+    </div>
+  </section>
   <section id="menu" hidden>
     <div class="panel">
       <div class="brand"><i></i>BAYSIDE <span>GT</span></div>
@@ -84,17 +117,28 @@ permalink: /index.html
       <button id="restart">Начать заново <small>R</small></button>
       <button id="replay" disabled>Повтор <small id="replayLength">V</small></button>
       <button id="photo">Фоторежим <small>F</small></button>
+      <nav id="pit" aria-label="Сменить машину и начать новый заезд">
+        <div class="pickTitle"><span>Машина · X</span><b id="selection" role="status"></b></div>
+        <div class="models">
+          <button id="menugt500" title="1 · GR Supra GT500">GT500</button>
+          <button id="menua90" title="2 · GR Supra A90">GR Supra <i>A90</i></button>
+          <button id="menua80" title="3 · Supra Mk4 A80">Supra <i>Mk4</i></button>
+        </div>
+        <small>При смене машины начнётся новый заезд.</small>
+      </nav>
       <button id="paint">Цвет кузова <small id="finish">Жемчуг</small></button>
       <button id="tandem">Парный дрифт · T <small id="pairLabel">Выкл</small></button>
       <div id="pairGuide" hidden>Держись в пределах 24 м и скользи в ту же сторону. Лучшее синхронное скольжение — <b id="pairBest"></b>.</div>
       <button id="quality">Графика <small id="qualityLabel">Авто</small></button>
       <button id="alias">Сглаживание <small id="aliasLabel">Авто</small></button>
       <button id="climate">Погода · N <small id="weather">Золотой час</small></button>
-      <button id="harbour">Годзилла · K <small id="harbourLabel">Вкл</small></button>
+      <button id="harbour">Погоня Годзиллы · K <small id="harbourLabel">Вкл</small></button>
       <button id="lighting">Непрямой свет · G <small id="giLabel">Включён</small></button>
       <div class="manual">
         <p>Набери скорость, начни поворот и коротко нажми ручник. Поддерживай занос газом. Удар о стену сбрасывает связку.</p>
         <dl>
+          <dt>1 / 2 / 3 · X</dt><dd>Выбрать машину на старте или в паузе. На ходу X ставит заезд на паузу.</dd>
+          <dt>K</dt><dd>Включить или выключить погоню. Уходи с красного следа до удара.</dd>
           <dt>WASD / ↑ ← ↓ →</dt><dd>Газ, руль, тормоз и задний ход</dd>
           <dt>Пробел / Shift</dt><dd>Ручник и нитро</dd>
           <dt>C / B</dt><dd>Смена камеры, включая салон / взгляд назад</dd>
@@ -104,7 +148,7 @@ permalink: /index.html
           <dt>Геймпад</dt><dd>Левый стик, RT и LT, A для ручника, X для нитро</dd>
         </dl>
       </div>
-      <a href="./public/credits.txt" target="_blank" rel="noopener">GR Supra GT500 · Авторы и лицензии</a>
+      <a href="./public/credits.txt" target="_blank" rel="noopener">Bayside GT · Авторы и лицензии</a>
     </div>
   </section>
   <section id="playback" hidden aria-label="Повтор заезда">
@@ -120,7 +164,7 @@ permalink: /index.html
   </section>
   <section id="studio" aria-label="Фоторежим" hidden>
     <button id="exitPhoto" title="Продолжить заезд (F)">Заезд ↗</button>
-    <button id="focal" title="Фокусное расстояние (колесо мыши или Q)">44 мм</button>
+    <button id="focal" title="Фокусное расстояние (колесо мыши или Q)">54 мм</button>
     <button id="aperture" title="Диафрагма (E)">ƒ/2.8</button>
     <button id="studioGI" title="Расчётный свет (G)">GI вкл</button>
     <button id="studioWeather" title="Погода (N)">Золотой час</button>
@@ -132,6 +176,6 @@ permalink: /index.html
     <span id="stage">Загрузка трассы</span>
     <button hidden id="retry">Повторить</button>
   </div>
-  <script src="./play/game.js?v=ab376a4a380b"></script>
+  <script src="./play/game.js?v=cdc2ae421787"></script>
 </body>
 </html>

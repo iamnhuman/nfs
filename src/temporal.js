@@ -1,5 +1,4 @@
 import * as T from 'three'
-import {body} from './gt500.js'
 
 // Use the unjittered matrices for velocity. A stationary point should still
 // map to its original pixel after a complete cycle of subpixel positions.
@@ -55,12 +54,13 @@ export class BodyHistory{
 export const reprojection=/* glsl */`
   uniform mat4 viewToWorld,previousVP,bodyHistory,partnerHistory;
   uniform vec4 motor,companion,transit;
+  uniform vec3 vehicleBounds;
   uniform bool quayMoving;
   uniform highp sampler2D flowMap;
   bool onChassis(vec3 p,vec4 box){
     vec2 v=p.xz-box.xy;
     vec2 at=vec2(dot(v,box.zw),dot(v,vec2(-box.w,box.z)));
-    return abs(at.x)<${body.halfWidth+.045} && abs(at.y)<${body.halfLength+.043};
+    return all(lessThan(abs(at),vehicleBounds.xz));
   }
   vec4 unprojectPoint(vec2 uv,float d){
     vec4 w=viewToWorld*vec4(uv*2.-1.,2.*d-1.,1.);
@@ -68,7 +68,7 @@ export const reprojection=/* glsl */`
   }
   vec4 projectHistory(vec2 uv,vec4 w,float z,out bool moving){
     moving=true;
-    if(w.y>.026 && w.y<1.26){
+    if(w.y>.026 && w.y<vehicleBounds.y){
       if(onChassis(w.xyz,motor))return bodyHistory*w;
       if(dot(companion.zw,companion.zw)>.5 && onChassis(w.xyz,companion))return partnerHistory*w;
     }
@@ -243,7 +243,7 @@ const resolveShader=/* glsl */`
 export function temporalResolve(surface,shared,raw,type=T.HalfFloatType){
   const u={rawColor:{value:raw},lastColor:{value:null},validHistory:{value:false},
     wetOnly:{value:false},filmMemory:{value:0}}
-  for(const name of ['viewToWorld','previousVP','bodyHistory','partnerHistory','motor','companion','transit','flowMap','quayMoving','depthTex','clip','opticOrigin'])
+  for(const name of ['viewToWorld','previousVP','vehicleBounds','bodyHistory','partnerHistory','motor','companion','transit','flowMap','quayMoving','depthTex','clip','opticOrigin'])
     u[name]=shared[name]
   const define=type===T.UnsignedByteType?'#define ROAD_DEPTH_8\n':''
   const pass=surface('Temporal resolve',u,define+resolveShader)

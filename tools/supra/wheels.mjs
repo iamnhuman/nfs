@@ -4,9 +4,9 @@ import {v,Y,X,PI,tau,sin,cos,patch,lathe,tube,mix,sides,times,
 import {titanium,steel,crimson,trim,tyreGraphic} from './graphics.mjs'
 
 const tire=material('TireMaterial',0x232427,.72)
-const casting=material('RimMaterial',0x57504b,.27,.82)
+const casting=material('RimMaterial',0x36383a,.334,.78)
 const rubberPrint=material('Compound',0xeeeeef,.76,0,'Identification')
-const heat=material('Ceramic',0x77736b,.39,.71)
+const heat=material('Ceramic',0x454445,.495,.63)
 const pad=material('Caliper',0xb82c14,.33,.43)
 
 function tyre(s,half,tread,letters){

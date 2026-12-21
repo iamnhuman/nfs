@@ -1,11 +1,19 @@
 import * as T from 'three'
 
+// One sample every 15.625 mm on a 4 × 6 m patch, centred between axles.
+export const ground=Object.freeze({width:256,height:384,density:64})
+export const contactUV=/* glsl */`
+  vec2 footprintUV(vec2 local){
+    return vec2(.5)+local*vec2(${ground.density/ground.width},${ground.density/ground.height});
+  }
+`
+
 // Each packed attribute is attached to the source geometry once. Lower
 // detail indices, wheels, mirror views and the other car share the bytes.
 export function installVehicleLight(model,buffer){
   if(buffer.byteLength<12)throw Error('Неполные данные освещения Toyota')
   const view=new DataView(buffer),length=view.getUint32(4,true)
-  if(view.getUint32(0)!==0x56495331||length>buffer.byteLength-12||!view.getUint32(8,true))
+  if(view.getUint32(0)!==0x56495332||length>buffer.byteLength-12||!view.getUint32(8,true))
     throw Error('Неизвестный формат освещения Toyota')
   const groups=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,12,length)))
   const pending=new Map()
@@ -21,8 +29,14 @@ export function installVehicleLight(model,buffer){
     pending.set(g,new T.BufferAttribute(packed,4,true))
     offset+=4*count
   }
-  if(expected.size||!pending.size||offset!==buffer.byteLength)throw Error('Неполная карта освещения Toyota')
+  if(expected.size||!pending.size||offset+ground.width*ground.height!==buffer.byteLength)throw Error('Неполная карта освещения Toyota')
   for(const [g,attribute] of pending)g.setAttribute('visibilityCone',attribute)
+  const map=new T.DataTexture(new Uint8Array(buffer,offset),ground.width,ground.height,T.RedFormat)
+  map.minFilter=T.LinearMipmapLinearFilter
+  map.magFilter=T.LinearFilter
+  map.generateMipmaps=true
+  map.needsUpdate=true
+  return map
 }
 
 // The mean accessible direction belongs to the mesh. Steering and rolling

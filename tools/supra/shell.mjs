@@ -39,8 +39,9 @@ function arches(s,hub){
   },Y.clone().negate())
   // Curled lip and inner wheelhouse, separate from the unsprung group.
   etch(skirt,points,.0061)
-  patch(seal,56,2,(u,t)=>v(s*mix(.5,.71,t),.315+.406*sin(u*PI),hub-.412*cos(u*PI)),Y.clone().negate())
-  patch(seal,30,8,(u,t)=>v(s*.509,mix(.094,.697,t),hub+mix(-.376,.376,u)),A)
+  const inner=hub<0?.427:.509
+  patch(seal,56,2,(u,t)=>v(s*mix(inner,.705,t),.325+.422*sin(u*PI),hub-.429*cos(u*PI)),Y.clone().negate())
+  patch(seal,30,8,(u,t)=>v(s*inner,mix(.094,.698,t),hub+mix(-.388,.388,u)),A)
 }
 function sidesOfBody(s){
   const a=X.clone().multiplyScalar(s)
@@ -75,10 +76,51 @@ function sidesOfBody(s){
   }
 }
 
+// The GT hood is stamped around two tapered ducts. Split the deck at the
+// lips, leaving open space for a recessed ramp with real side walls. Both
+// surfaces use the same coordinates and the same plan-view paint UVs.
+function extractors(s){
+  const leading=-1.794,trailing=-1.137
+  const left=t=>.102+.163*t+.018*t*t
+  const right=t=>.231+.057*t+.013*t*t
+  const top=(x,z)=>upper(s*x,z)
+  const normal=(u,t,p)=>{
+    const z=mix(leading,trailing,t)
+    const du=upper(p.x+.0005,z).sub(upper(p.x-.0005,z))
+    return upper(p.x,z+.0005).sub(upper(p.x,z-.0005)).cross(du)
+  }
+  const rim=(u,t)=>top(mix(left(t),right(t),u),mix(leading,trailing,t))
+  patch(main,15,36,(u,t)=>top(left(t)*u,mix(leading,trailing,t)),Y,deckInk,normal)
+  patch(main,25,36,(u,t)=>top(mix(right(t),ledge,u),mix(leading,trailing,t)),Y,deckInk,normal)
+  const floor=(u,t)=>lift(rim(u,t),-.004-.066*Math.pow(1-t,1.42)-.007*sin(PI*u))
+  patch(carbon,12,36,floor,Y)
+  patch(seal,12,4,(u,t)=>floor(u,0).lerp(rim(u,0),t),Z)
+  patch(carbon,12,2,(u,t)=>floor(u,1).lerp(rim(u,1),t),Z.clone().negate())
+  // A reverse intake lip stands up at the outer side, with a rolled
+  // carbon edge and an exposed mounting rivet at each end.
+  for(const k of [0,1]){
+    const out=X.clone().multiplyScalar(s*(k?1:-1))
+    const high=t=>lift(rim(k,t),.002+(k?.092:.009)*smooth(t,0,.142)*(1-smooth(t,.202,1)))
+    patch(skirt,36,5,(t,u)=>floor(k,t).lerp(high(t),u),out.clone().negate())
+    const lip=(t,u)=>rim(k,t).lerp(high(t),u).addScaledVector(X,s*(k?1:-1)*(.008-.0054*u))
+    patch(main,36,5,lip,out,deckInk)
+    patch(carbon,36,1,(t,u)=>high(t).lerp(lip(t,1),u),Y)
+    hose(skirt,levels(0,1,36).map(high),.0024,6)
+    for(const a of [.015,.949])
+      lathe(bolts,lip(a,.4),Y,[[-.002,.003],[.003,.003],[.003,.0001]],7)
+  }
+  const grille=(u,t)=>floor(u,t).addScaledVector(Y,.0014)
+  print('mesh',grille,Y,13,29)
+  for(const t of [.105,.206,.308]){
+    const blade=u=>lift(floor(u,t),.003+.004*sin(PI*u))
+    hose(skirt,levels(0,1,12).map(blade),.0025,6)
+  }
+}
 export function shell(){
   for(const s of sides){
     shoulderPatch(s,nose,tail,213)
-    for(const [from,to,n] of [[nose,cowl,72],[hatch,tail,53]]){
+    extractors(s)
+    for(const [from,to,n] of [[nose,-1.794,23],[-1.137,cowl,24],[hatch,tail,53]]){
       patch(main,40,levels(from,to,n),(t,z)=>upper(s*ledge*t,z),Y,deckInk)
     }
     sidesOfBody(s)
@@ -93,10 +135,10 @@ export function shell(){
     etch(seal,levels(hatch,tail-.043,43).map(z=>upper(s*(.693-.117*smooth(z,hatch,tail)),z)),.0031)
     // Rear kick-up, then the thin carbon trailing return.
     patch(carbon,46,5,(t,h)=>{
-      const x=.858*s*t,p=upper(x,tail)
-      return p.add(v(0,.013*h-.002,.021*h))
+      const x=.621*s*t,p=upper(x,tail)
+      return p.add(v(0,.023*h-.001,.028*h))
     },Y)
-    etch(carbon,levels(0,.858,52).map(x=>upper(x*s,tail).add(v(0,.009,.019))),.0056)
+    etch(carbon,levels(0,.621,52).map(x=>upper(x*s,tail).add(v(0,.021,.027))),.0041)
   }
   etch(seal,levels(-.569,.569,61).map(x=>upper(x,-2.114)),.0037)
 }

@@ -28,10 +28,10 @@ export function breakwaters(scene,events,material,weather,small,steps,trajectory
       updateFragments(a)
     }
   })
-  return t=>{
+  return (t,walk,count,now)=>{
     for(const update of rebuild)update(t)
     dust.update(t)
-    const waves=updateWater(t)
+    const waves=updateWater(t,walk,count,now)
     // Reflections on a stopped car must finish the falling dust and ripples.
     return t>=0&&(t<lastFrame||t<dust.end||waves)
   }

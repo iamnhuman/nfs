@@ -4,14 +4,18 @@ import {parts,nodes,images,materials} from './shop.mjs'
 
 // Write the authored groups and local pivots directly to binary glTF.
 // Index and attribute streams stay independent for the alternative LOD.
-export async function pack(path){
+export async function pack(path,sceneName='GR_Supra_GT500',source=null){
   await encoder.ready
   const compressed='EXT_meshopt_compression',quantized='KHR_mesh_quantization'
   const doc={asset:{generator:'Bayside GT / body shop',version:'2.0'},
-    scene:0,scenes:[{name:'GR_Supra_GT500',nodes:[]}],nodes:[],meshes:[],
+    scene:0,scenes:[{name:sceneName,nodes:[]}],nodes:[],meshes:[],
     materials:[],textures:[],images:[],accessors:[],bufferViews:[],
     buffers:[{byteLength:0},{byteLength:0,extensions:{[compressed]:{fallback:true}}}],
     extensionsUsed:[compressed,quantized],extensionsRequired:[compressed,quantized]}
+  if(source){
+    doc.asset.generator='Bayside GT / road car conversion'
+    doc.asset.extras=source
+  }
   const binary=[]
   const size=n=>(n+3)&~3
   function bytes(data){
@@ -34,7 +38,8 @@ export async function pack(path){
       pbr.baseColorTexture={index}
     }
     m.id=doc.materials.push({name:m.name,pbrMetallicRoughness:pbr,
-      doubleSided:true,alphaMode:m.glass?'BLEND':'OPAQUE',
+      doubleSided:true,alphaMode:m.glass?'BLEND':m.mask?'MASK':'OPAQUE',
+      alphaCutoff:m.mask||undefined,
       emissiveFactor:m.color.toArray().map(k=>k*m.emission)})-1
   }
   function stream(data,stride,componentType,type,count,extra){
@@ -71,7 +76,11 @@ export async function pack(path){
     }
     const idx=new Uint32Array(indices)
     const [remap,count]=encoder.reorderMesh(idx,true,true)
-    const xyz=new Float32Array(count*3),normal=new Int16Array(count*4),st=new Uint16Array(count*2)
+    const xyz=new Float32Array(count*3),normal=new Int16Array(count*4)
+    // Preserve tiled upholstery UVs and negative UV islands of the original
+    // cabin graphics. Atlas coordinates can use normalized unsigned shorts.
+    const tiled=mat.map&&uv.some(x=>x<0||x>1)
+    const st=tiled?new Float32Array(count*2):new Uint16Array(count*2)
     const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
     for(let i=0;i<n;i++){
       const j=remap[i]
@@ -84,11 +93,11 @@ export async function pack(path){
         lo[k]=Math.min(lo[k],x);hi[k]=Math.max(hi[k],x)
         normal[4*j+k]=Math.round(8191*norm[3*i+k]/l)*4
       }
-      for(let k=0;k<2;k++)st[2*j+k]=Math.min(65535,Math.max(0,Math.round(uv[2*i+k]*65535)))
+      for(let k=0;k<2;k++)st[2*j+k]=tiled?Math.round(uv[2*i+k]*65536)/65536:Math.round(uv[2*i+k]*65535)
     }
     const attributes={POSITION:stream(xyz,12,5126,'VEC3',count,{min:lo,max:hi}),
       NORMAL:stream(normal,8,5122,'VEC3',count,{normalized:true})}
-    if(mat.map)attributes.TEXCOORD_0=stream(st,4,5123,'VEC2',count,{normalized:true})
+    if(mat.map)attributes.TEXCOORD_0=tiled?stream(st,8,5126,'VEC2',count):stream(st,4,5123,'VEC2',count,{normalized:true})
     const ibo=stream(new Uint16Array(idx),2,5123,'SCALAR',idx.length)
     const mesh=doc.meshes.push({name,primitives:[{attributes,indices:ibo,material:mat.id}]})-1
     node({name,mesh},parent)

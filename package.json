@@ -15,6 +15,7 @@
     "bake:air": "node tools/bake.mjs --air",
     "bake:collapse": "node tools/impact.mjs",
     "model": "node tools/supra/build.mjs",
+    "model:road": "node tools/supra/street.mjs a90 && node tools/vehicle-lod.mjs a90 && node tools/vehicle-light.mjs a90 && node tools/supra/street.mjs a80 && node tools/vehicle-lod.mjs a80 && node tools/vehicle-light.mjs a80",
     "bake:car": "node tools/vehicle-light.mjs",
     "bake:yard": "node tools/bake.mjs --yard",
     "bake:city": "node tools/bake.mjs --city",

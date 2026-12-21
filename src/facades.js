@@ -44,6 +44,26 @@ function marquees(){
   return t
 }
 
+// One atmosphere in every shoreline pass, including the transmission tower.
+export const cityAir=/* glsl */`
+  float incident(vec4 F,vec3 n){
+    vec3 l=F.xyz-world;
+    return F.w*(.1+max(0.,dot(l,n))*inversesqrt(max(.01,dot(l,l))))/(1.+.004*dot(l,l));
+  }
+  vec3 weatherLight(vec3 lit,float dist,vec3 view){
+    float h=max(0.,world.y);
+    float noon=citySky.w;
+    float facing=pow(max(0.,dot(solar,-view)),5.);
+    float layer=exp(-h*.012);
+    float d=max(0.,dist-54.);
+    float fog=1.-exp(-d*(.00081+.00091*layer+.00079*citySky.y)-.00000145*d*d);
+    vec3 haze=mix(vec3(.132,.145,.198),vec3(.013,.024,.052),citySky.x);
+    haze+=vec3(.212,.098,.042)*facing*noon;
+    haze+=vec3(.062,.026,.012)*layer*(.26+.74*noon);
+    return mix(lit,haze,fog);
+  }
+`
+
 // World-space haze, real shadow-side tint, lit office interiors and reflected
 // sky are resolved separately. Explicit texture gradients keep the footprint
 // continuous at module boundaries, including the smaller secondary cameras.
@@ -115,22 +135,7 @@ export function cityMaterial(maps,weather,strikes){
         a+=dot(a,a.yzx+33.33);
         return fract((a.x+a.y)*a.z);
       }
-      float incident(vec4 F,vec3 n){
-        vec3 l=F.xyz-world;
-        return F.w*(.1+max(0.,dot(l,n))*inversesqrt(max(.01,dot(l,l))))/(1.+.004*dot(l,l));
-      }
-      vec3 weatherLight(vec3 lit,float dist,vec3 view){
-        float h=max(0.,world.y);
-        float noon=citySky.w;
-        float facing=pow(max(0.,dot(solar,-view)),5.);
-        float layer=exp(-h*.012);
-        float d=max(0.,dist-54.);
-        float fog=1.-exp(-d*(.00081+.00091*layer+.00079*citySky.y)-.00000145*d*d);
-        vec3 haze=mix(vec3(.132,.145,.198),vec3(.013,.024,.052),citySky.x);
-        haze+=vec3(.212,.098,.042)*facing*noon;
-        haze+=vec3(.062,.026,.012)*layer*(.26+.74*noon);
-        return mix(lit,haze,fog);
-      }
+      ${cityAir}
       void main(){
         float style=floor(address.x+.5);
         float variant=address.y;

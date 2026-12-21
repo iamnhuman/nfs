@@ -95,9 +95,12 @@ test('full engine, train, partner, cabin and collision graph drives finite audio
     assert.equal(ctx.sources.length,beforeEvent+17)
     audio.footfall(.86)
     assert.equal(ctx.sources.length,beforeEvent+20)
+    audio.footfall(.12,true)
+    assert.equal(ctx.sources.length,beforeEvent+23)
+    assert.ok(ctx.sources.at(-1).started>ctx.sources.at(-4).started)
     audio.setMuted(true)
-    audio.bellow(.77);audio.collapse(.74);audio.footfall(.86)
-    assert.equal(ctx.sources.length,beforeEvent+20)
+    audio.bellow(.77);audio.collapse(.74);audio.footfall(.86);audio.footfall(.12,true)
+    assert.equal(ctx.sources.length,beforeEvent+23)
   }
 })
 
@@ -116,4 +119,21 @@ test('trackside playback attenuates and shifts the engine as it passes the camer
   audio.update(car,{},1/60)
   assert.equal(audio.ownPan.pan.value,0)
   assert.equal(audio.ownGain.gain.value,1)
+})
+
+test('changing cylinder count replaces only the three drivetrain loops, even after repeated swaps',async()=>{
+  const {gt500,a90,a80}=await import('../src/vehicles.js')
+  const ctx=monitor(44100),audio=new DriveAudio()
+  audio.setup(ctx)
+  for(const spec of [a90,a80,a80,gt500,a80,a90,gt500]){
+    const prior=audio.cylinders
+    const n=ctx.sources.length
+    audio.selectEngine(spec)
+    ctx.currentTime+=.16
+    assert.equal(ctx.sources.length-n,prior===spec.cylinders?0:3)
+    assert.equal(audio.classic,spec===a80)
+    assert.equal(audio.cylinders,spec.cylinders)
+    assert.equal(ctx.sources.filter(s=>s.loop&&s.stopAt==null).length,12)
+    audio.update(new CarDynamics(spec),{},.016,new Conditions(),false,{x:10,y:12,z:10},{active:false})
+  }
 })

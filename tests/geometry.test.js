@@ -9,6 +9,7 @@ import {installDetail} from '../src/lod.js'
 import {installVehicleLight} from '../src/vehicle-light.js'
 import {body as envelope,axle,cockpitFrame} from '../src/gt500.js'
 import {glassPoint,wipe} from '../src/cockpit.js'
+import {blade,racePoint,raceKit} from '../src/race-kit.js'
 import {pane} from '../tools/supra/profile.mjs'
 import {tuneCar} from '../src/supra.js'
 import {Chase} from '../src/camera.js'
@@ -56,6 +57,46 @@ test('wiper contact follows the curved windshield to within two millimetres',()=
     glassPoint(point,x-wipe.end*Math.cos(angle),s+wipe.end*Math.sin(angle))
     assert.ok(point.y>.69&&point.y<1.06&&Math.abs(point.x)<.68)
   }
+})
+
+test('the GT500 centre wiper follows the packed screen across a full stroke and parks upright',async t=>{
+  const car=await model()
+  car.updateMatrixWorld(true)
+  const window=car.getObjectByName('CarBody_Windows_0')
+  const ray=new T.Raycaster(),p=new T.Vector3()
+  const n=new T.Vector3(0,Math.sqrt(.75),-.5)
+  ray.ray.direction.copy(n).negate()
+  let worst=0
+  for(let i=-30;i<=30;i++)for(let j=0;j<=16;j++){
+    racePoint(p,T.MathUtils.lerp(blade.from,blade.to,j/16),blade.arc*i/30)
+    // At dead centre the ray lies exactly on a shared triangle edge.
+    // A 1 µm lateral offset keeps the surface test inside a face.
+    if(!i)p.x+=.000001
+    ray.ray.origin.copy(p).addScaledVector(n,.033)
+    const hit=ray.intersectObject(window,false)[0]
+    assert.ok(hit,'Tip left glazing at step '+i+' / '+j)
+    worst=Math.max(worst,hit.point.distanceTo(p))
+  }
+  assert.ok(worst<.002,'Blade offset '+worst)
+  t.diagnostic('Largest measured offset '+(1000*worst).toFixed(3)+' mm')
+  const rack=raceKit(car)
+  const mesh=car.getObjectByName('Race radio and centre wiper')
+  const coords=mesh.geometry.attributes.position
+  const rest=coords.array.slice()
+  for(const phase of [Math.PI/2,Math.PI*1.5]){
+    rack.sweep(phase,true)
+    assert.ok(coords.array.every(Number.isFinite))
+    const x=[]
+    for(let i=0;i<coords.count;i++){
+      if(coords.getY(i)>1.1)assert.equal(coords.getX(i),rest[3*i])
+      else x.push(coords.getX(i))
+    }
+    assert.ok(Math.max(...x.map(u=>Math.sin(phase)*u))>.58)
+  }
+  rack.sweep(1,false)
+  assert.deepEqual(coords.array,rest)
+  rack.dispose()
+  assert.equal(mesh.parent,null)
 })
 
 test('local visibility fits the Toyota, rotates with the rims and is shared across detail levels',async t=>{
@@ -140,7 +181,7 @@ test('secondary passes share vertex buffers, change index lists and restore full
     return n
   }
   const all=count(main),reflection=count(probe)
-  assert.equal(all,468072)
+  assert.equal(all,502132)
   assert.ok(reflection<all*.25&&reflection>all*.12)
   assert.equal(count(main,true),reflection)
   assert.equal(count(main),all)
@@ -282,7 +323,11 @@ test('the six exterior panes use continuous fitted normals, with no inward dupli
   assert.equal(glass.material.name,'Laminated glass')
   assert.equal(glass.castShadow,false)
   // Both passes share a single exterior sheet. Only the near side reflects.
-  assert.equal(glass.material.side,T.DoubleSide)
+  assert.equal(glass.material.side,T.FrontSide)
+  const far=raw.getObjectByName('Far cabin window')
+  assert.equal(far.material.side,T.BackSide)
+  assert.equal(far.geometry,glass.geometry)
+  assert.equal(far.material.uniforms,glass.material.uniforms)
   assert.equal(glass.material.forceSinglePass,false)
   assert.match(glass.material.fragmentShader,/#ifdef FLIP_SIDED[^]*?return;[^]*?#endif[^]*?vec3 shine=localReflection/)
   assert.equal(glass.material.depthWrite,false)
@@ -322,12 +367,14 @@ test('the six exterior panes use continuous fitted normals, with no inward dupli
   car.reset()
   toy.update(car,{handbrake:0,brake:0},1/60,false)
   assert.ok(driver.visible)
-  const helmet=toy.rig.getObjectByName('Full-face helmet')
-  helmet.updateWorldMatrix(true,false)
-  const head=new T.Box3().setFromObject(helmet,true)
-  assert.ok(head.max.y<1.095&&head.min.y>.75)
+  const cloud=driver.getObjectByName('Smoke and fire')
+  assert.ok(far.renderOrder<cloud.renderOrder&&cloud.renderOrder<glass.renderOrder)
+  cloud.updateWorldMatrix(true,false)
+  const head=new T.Box3().setFromObject(cloud,true)
+  assert.ok(head.max.y<1.095&&head.min.y>.32)
   assert.ok(head.containsPoint(new T.Vector3(...cockpitFrame.eye)))
   toy.update(car,{handbrake:0,brake:0},1/60,true)
   assert.equal(driver.visible,false)
+  assert.equal(far.visible,false)
   assert.equal(glass.material.visible,false)
 })

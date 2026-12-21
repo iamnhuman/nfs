@@ -73,7 +73,7 @@ function limb(b,s){
   const get=id=>b[id+(s>0?'.L':'.R')]
   const hip=get('leg'),shoulder=get('shoulder'),arm=get('arm'),hand=get('wrist')
   return {s,get,hip,arm,shoulder,hand,
-    leg:chain(hip,get('knee'),get('ankle')),ankle:v(),
+    leg:chain(hip,get('knee'),get('ankle')),ankle:v(),offset:v(),
     reach:chain(arm,get('elbow'),hand),
     // Position of the lowest nail relative to the wrist, in bind space.
     claw:s>0?v(-.06854,-4.52719,6.37501):v(.58244,-3.75912,7.62961)}
@@ -95,7 +95,7 @@ export function addLeviathan(root,weather,maps,events,compact=false){
   for(const {s,get} of arms)masses.push([get('arm'),s*2,-4,0,4.8],
     [get('elbow'),0,-1,3,4.1],[get('wrist'),0,-1,2,2.4],[get('leg'),s*3,-5,0,10.1])
 
-  return function move(t){
+  function harbourPose(t){
     const ui=skin.uniforms
     ui.tide.value=t
     const breath=Math.sin(t*1.43),turning=Math.sin(t*.87-.5)
@@ -204,6 +204,138 @@ export function addLeviathan(root,weather,maps,events,compact=false){
     for(let j=1;j<16;j++){
       const plate=b[j===1?'spine':'spine'+j]
       if(plate)plate.rotation.x=-(.022+.066*roar)*Math.sin(2.12*t-j*.35)
+    }
+  }
+  // Run the supplied skeleton, using the same knee lengths, planted ankles,
+  // finger joints and delayed tail as the harbour attack. In particular the
+  // model root stays at the origin for the depth and velocity passes.
+  // Reach constraints are evaluated in world space, after the transition
+  // from the quayside take. Never blend solved knees: that moves the sole
+  // even if the two animations share exactly the same planted ankle.
+  function brace(p){
+    const {feet}=p
+    let x=pelvis.position.x+pelvis.parent.rest.x,z=pelvis.position.z+pelvis.parent.rest.z
+    let height=pelvis.position.y+pelvis.parent.rest.y
+    for(let i=0;i<2;i++){
+      const f=feet[i],{s,ankle,hip,offset}=arms[i]
+      ankle.set(f.x,f.y+(s===1?12.746425:12.63775),f.z)
+      offset.copy(hip.restOffset).applyQuaternion(pelvis.quaternion)
+    }
+    // Place both hips within reach at the same time. A wide lunge can
+    // put the two supports further apart than two normal strides, so
+    // favour their midpoint smoothly as the available slack runs out.
+    const [left,right]=arms
+    const lx=left.ankle.x-left.offset.x,lz=left.ankle.z-left.offset.z
+    const rx=right.ankle.x-right.offset.x,rz=right.ankle.z-right.offset.z
+    const mx=(lx+rx)*.5,mz=(lz+rz)*.5
+    const slack=Math.max(.001,24.8-.5*Math.hypot(lx-rx,lz-rz))
+    const w=(1-envelope(p.t,-1.24,-.53,.55,1.21))*slack/Math.hypot(slack,x-mx,z-mz)
+    x=lerp(mx,x,w)
+    z=lerp(mz,z,w)
+    for(let i=0;i<2;i++){
+      const {ankle,offset,leg}=arms[i],f=feet[i]
+      const r2=(x+offset.x-ankle.x)**2+(z+offset.z-ankle.z)**2
+      const limit=ankle.y+Math.sqrt(Math.max(.01,leg.reach**2-r2))-offset.y
+      height+=.5*(limit-height-Math.hypot(height-limit,.91))*(1-smooth(f.swing,0,.55))
+    }
+    pelvis.position.set(x,height,z).sub(pelvis.parent.rest)
+    rot(reference,0,p.heading+Math.PI,0)
+    for(let i=0;i<2;i++){
+      const f=feet[i],{s,leg,ankle}=arms[i]
+      rot(poseQ,f.pitch,f.heading+Math.PI,-s*.042*f.swing)
+      leg.aim(ankle,pole.set(s*.56,.056,1).applyQuaternion(reference),pelvis.quaternion,poseQ)
+    }
+  }
+  function running(p){
+    const {x,z,stride,feet,side,lift,weight,reach,time,lean,attention}=p
+    const yaw=p.heading+Math.PI
+    const beat=Math.cos(stride),roll=Math.sin(stride)
+    const wind=lift*side,impact=weight*side
+    const effort=.5+.5*Math.sin(3.64*time+.12)
+    const breath=Math.sin(time*2.21)
+    const roar=.81*envelope(p.intro,0,.47,.92,2.11)+.77*envelope(p.t,-1.43,-.83,-.26,.24)
+    const open=.16+.74*roar+.072*effort
+    skin.uniforms.roar.value=open
+    skin.uniforms.tide.value=time
+    pelvis.rotation.set(.073+.035*lift+.051*weight,
+      yaw+.107*beat+.104*wind,lean+.048*roll-.067*wind+.061*impact,'YXZ')
+    const ground=(feet[0].sole+feet[1].sole)*.5
+    const height=39.8-1.73*Math.cos(stride*2)+.34*breath+2.2*lift-4.8*weight+.77*ground
+    pelvis.position.set(x,height,z).sub(pelvis.parent.rest)
+    const twist=-.234*beat-.172*wind+.163*impact
+    const pitch=.253+.038*roll-.14*lift+.233*weight+.027*effort
+    for(let i=0;i<4;i++){
+      const q=.16+.06*i
+      b[i?'upperbody'+(i+1):'upperbody'].rotation.set(q*pitch,q*twist,
+        q*(-.095*roll+lean*.42-.126*wind+.105*impact),'YXZ')
+    }
+    const look=attention*.82+beat*.13+wind*.07-.094*impact
+    const chin=.48+.087*reach-.41*roar+.057*breath
+    b.neck.rotation.set(chin*.29,look*.37,.029*roll,'YXZ')
+    b.neck2.rotation.set(chin*.32,look*.37,-lean*.46,'YXZ')
+    b.head.rotation.set(chin*.39,look*.26,-lean*.38-.061*wind,'YXZ')
+    b.jaw.rotation.x=.042+open*.565
+    b.tongue.rotation.x=-.08-open*.11+.043*Math.sin(5.1*time)
+    b.tongue2.rotation.x=-open*.19+.077*Math.sin(6.5*time)
+    const blink=envelope(time%5.13,1.52,1.63,1.66,1.8)
+    for(const {s,get,arm,shoulder,reach:chain} of arms){
+      const stroke=s*(beat*.87+roll*.28+.89*wind-.37*impact)
+      get('eye').rotation.set(.164+.063*reach,-s*.076+.13*look,0)
+      get('eyelid').rotation.x=.48*blink+.061*weight
+      get('eyelid2').rotation.x=-.29*blink
+      get('eyebrow').rotation.z=-s*(.17+.06*roar)
+      get('eyebrow2').rotation.z=-s*.057*weight
+      shoulder.rotation.set(-.154*stroke,-s*.19*stroke,s*(.079+.154*lift),'YXZ')
+      arm.getWorldPosition(a)
+      rot(reference,.034,yaw+.092*stroke,lean)
+      wrist.set(s*(8.89+2.7*lift),-13.1+4.1*stroke+2.48*lift,10.5+7.72*stroke)
+        .applyQuaternion(reference).add(a)
+      rot(poseQ,.215-.18*stroke,yaw-s*(.26+.128*stroke),-.187*s)
+      pole.set(s*.82,-.49,-.79).applyQuaternion(reference)
+      chain.aim(wrist,pole,reference,poseQ)
+      const grip=.17+.091*weight+.084*stroke
+      for(const finger of ['fore','middle','third']){
+        get(finger+'1').rotation.x=grip
+        get(finger+'2').rotation.z=-s*grip*.61
+      }
+      get('thumb').rotation.y=s*grip*.75
+    }
+    for(let i=0;i<tail.length;i++){
+      const k=i/15,delay=time-2.55*k
+      const swing=(.156+.39*k)*Math.sin(2.08*delay-.3)+lean*(1+3*k)
+      const clearance=(1-smooth(k,.14,.53))*Math.max(0,43.7-height)*.029
+      rotateWorld(tail[i],rot(poseQ,.105+clearance+.24*k*k+.083*Math.sin(delay*2.5),
+        yaw+swing,.057*Math.sin(delay)))
+    }
+    for(let j=1;j<16;j++){
+      const plate=b[j===1?'spine':'spine'+j]
+      if(plate)plate.rotation.x=-(.039+.047*roar)*Math.sin(3.29*time-j*.38)
+    }
+  }
+  const bones=model.skeleton.bones
+  const before=bones.map(()=>new T.Quaternion())
+  const previousRoot=v()
+  return function move(t,run=null){
+    const ui=skin.uniforms
+    if(!run||run.blend<1)harbourPose(t)
+    if(run){
+      const mix=run.blend,oldRoar=ui.roar.value
+      if(mix<1){
+        previousRoot.copy(pelvis.position)
+        for(let i=0;i<bones.length;i++)before[i].copy(bones[i].quaternion)
+      }
+      running(run)
+      if(mix<1){
+        pelvis.position.lerp(previousRoot,1-mix)
+        for(let i=0;i<bones.length;i++)bones[i].quaternion.slerp(before[i],1-mix)
+        ui.roar.value=lerp(oldRoar,ui.roar.value,mix)
+      }
+      brace(run)
+      model.boundingSphere.center.set(run.x,43,run.z)
+      model.boundingSphere.radius=165
+    }else{
+      model.boundingSphere.center.set(-95,39,-365)
+      model.boundingSphere.radius=123
     }
     root.updateWorldMatrix(true,true)
     for(let i=0;i<masses.length;i++){

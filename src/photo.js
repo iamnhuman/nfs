@@ -12,7 +12,7 @@ export class PhotoCamera{
     this.track=track
     this.active=false
     this.stop=2
-    this.lens=44
+    this.lens=54
     this.bokeh=new T.Vector2()
     canvas.addEventListener('pointerdown',e=>{
       if(!this.active||e.button!==0)return
@@ -44,7 +44,7 @@ export class PhotoCamera{
   }
   update(car,camera){
     const gauge=35.9/Math.min(1,camera.aspect)
-    const distance=6.83/Math.min(1,Math.max(.69,camera.aspect))
+    const distance=8.44/Math.min(1,Math.max(.84,camera.aspect))
     const r=distance*Math.cos(this.pitch),s=Math.sin(this.orbit),c=Math.cos(this.orbit)
     const eye=camera.position
     eye.set(car.x+s*r,.68+Math.sin(this.pitch)*distance,car.z+c*r)

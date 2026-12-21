@@ -33,7 +33,7 @@ export function facadeLayout(root,emit){
     u.fromBufferAttribute(position,i+1).applyMatrix4(o.matrixWorld).sub(p)
     v.fromBufferAttribute(position,i+3).applyMatrix4(o.matrixWorld).sub(p)
     // Check a quantised layout signature before the GPU sees any chart.
-    for(const k of [x,y,w,h,p.x,p.y,p.z,u.x,u.z,v.y])
+    for(const k of [x,y,w,h,p.x,p.y,p.z,u.x,u.y,u.z,v.x,v.y,v.z])
       key=Math.imul(key^Math.round(k*1000),16777619)>>>0
     if(emit)emit(x,y,w,h,p,u,v)
     else{

@@ -1,5 +1,20 @@
 import * as T from 'three'
 
+// The compact buffer has a different order from the original instancer.
+// Destruction writes the full source and invalidates only the affected
+// batch, including if the car stops or the replay is scrubbed backwards.
+const sources=new WeakMap()
+export function writeInstance(mesh,index,matrix){
+  const source=sources.get(mesh)
+  if(source){
+    matrix.toArray(source.original,index*16)
+    source.dirty=true
+  }else{
+    mesh.setMatrixAt(index,matrix)
+    mesh.instanceMatrix.needsUpdate=true
+  }
+}
+
 // Instancers are organised by material so that repeated bolts and fences
 // cost one draw call. Compact distant sub-pixel profiles in those same buffers
 // as the vehicle moves. A ten metre guard band prevents threshold chatter.
@@ -32,19 +47,25 @@ export function distanceFilter(scene){
     o.instanceColor?.setUsage(T.DynamicDrawUsage)
     chart?.setUsage(T.DynamicDrawUsage)
     const cost=(o.geometry.index?.count||o.geometry.attributes.position.count)/3
-    batches.push({o,max,spans,original,colors,chart,lighting,retained:new Uint8Array(max).fill(1),cost})
+    const batch={o,max,spans,original,colors,chart,lighting,retained:new Uint8Array(max).fill(1),cost,dirty:false}
+    sources.set(o,batch)
+    batches.push(batch)
   })
   const last=new T.Vector3(Infinity,0,Infinity)
   let level=-1,removed=0
   return function cull(car,quality){
-    if(level===quality&&Math.hypot(last.x-car.x,last.z-car.z)<7)return removed
+    const moved=level!==quality||Math.hypot(last.x-car.x,last.z-car.z)>=7
+    if(!moved&&!batches.some(b=>b.dirty))return removed
     const ratio=[1730,2790,970][quality]||1730
     level=quality
-    last.set(car.x,1.38,car.z)
+    if(moved)last.set(car.x,1.38,car.z)
     removed=0
-    for(const {o,original,max,spans,retained,colors,chart,lighting,cost} of batches){
+    for(const batch of batches){
+      const {o,original,max,spans,retained,colors,chart,lighting,cost}=batch
+      if(!moved&&!batch.dirty){removed+=(max-o.count)*cost;continue}
       origin.copy(last).applyMatrix4(inverse.copy(o.matrixWorld).invert())
-      let count=0,changed=false
+      let count=0,changed=batch.dirty
+      batch.dirty=false
       for(let i=0;i<max;i++){
         const offset=16*i
         const distance=(origin.x-original[offset+12])**2+(origin.z-original[offset+14])**2

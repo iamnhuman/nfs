@@ -1,9 +1,11 @@
 import * as T from 'three'
+import {windscreens} from './windscreen.js'
 import {sun} from './light.js'
 import {atmosphere,upsample,screenVertex} from './air.js'
 import {rainOnGlass} from './cockpit.js'
 import {defocus,jitterPhoto} from './photo.js'
 import {sampleCount} from './quality.js'
+import {gt500} from './vehicles.js'
 import {rollingShutter,wheelExposure} from './rolling.js'
 import {harbourMotion} from './harbour-motion.js'
 import {BodyHistory,aaOptions,filterFor,displayFilter,jitterCamera,reprojection,temporalResolve} from './temporal.js'
@@ -190,6 +192,8 @@ export function film(renderer,small,type,weather,key,volume,mist,dust,motions=[]
     shutterAngle:{value:0},viewToWorld:{value:new T.Matrix4()},previousVP:{value:new T.Matrix4()},
     currentVP:{value:new T.Matrix4()},opticOrigin:{value:new T.Vector3()},
     rollMain:{value:new T.Vector4()},rollOther:{value:new T.Vector4()},
+    axleFrame:{value:new T.Vector4()},tyres:{value:new T.Vector3()},
+    vehicleBounds:{value:new T.Vector3()},paneOrigin:{value:new T.Vector2()},paneModel:{value:0},
     ...flow.uniforms,transit:{value:new T.Vector4()},bodyHistory:{value:player.project},motor:{value:player.frame},
     partnerHistory:{value:partner.project},companion:{value:partner.frame},spatial:{value:0},...air.uniforms}
   const temporal=temporalResolve(surface,u,target.texture,type)
@@ -363,10 +367,21 @@ export function film(renderer,small,type,weather,key,volume,mist,dust,motions=[]
       const dx=history&&train?transit.x-train.x:0
       if(train)transit.set(train.x,train.y,train.z,Math.abs(dx)<4?dx:0)
       else transit.set(0,0,0,0)
-      const shutter=director?.shutter??Math.min(.62,.0086/Math.max(.0001,dt))*Math.min(1,speed*2.1+boost)
-      u.shutterAngle.value=history&&dt>0?shutter:0
+      // The speed streak effect starts at 90 km/h. The actual shutter has
+      // to integrate much earlier: on a hairpin the nearest posts already
+      // travel several pixels per frame at city speeds. Match wheel exposure.
+      const travel=T.MathUtils.smoothstep(car.speed,2.5,23)
+      const shutter=director?.shutter??Math.min(.62,.0086/Math.max(.0001,dt))*travel
+      u.shutterAngle.value=history&&!poses.still&&!photo&&dt>0?shutter:0
       const exposure=history&&!poses.still&&!photo&&dt>0?
         (director?.shutter!=null?dt*director.shutter:Math.min(.0086,dt*.62)):0
+      const {axle,body,id}=car.spec??gt500
+      u.axleFrame.value.set(axle.halfTrack,axle.front,axle.rear,axle.radius)
+      u.tyres.value.set(axle.frontWidth*.5,axle.rearWidth*.5,axle.frontRadius??axle.radius)
+      u.vehicleBounds.value.set(body.halfWidth+.045,body.height+.085,body.halfLength+.043)
+      const pane=windscreens[id]
+      u.paneOrigin.value.fromArray(pane.origin)
+      u.paneModel.value=pane.code
       wheelExposure(u.rollMain.value,car,exposure)
       wheelExposure(u.rollOther.value,poses.otherCar,exposure)
       u.opticOrigin.value.copy(camera.position)

@@ -1,15 +1,17 @@
 import * as T from 'three'
-import {exhaust} from './gt500.js'
+import {gt500} from './vehicles.js'
 
 // Integrate emissive gas inside a small volume at the right-hand tailpipe.
 // All coordinates below are in metres from the lip. A camera through the
 // mirror sees the same jet as the chase camera and the photo shutter.
-export function sideExhaust(suspension){
+export function sideExhaust(suspension,spec=gt500){
+  const {exhaust}=spec
+  const road=spec!==gt500
   const flow=new T.Vector4()
   const volume=new T.Mesh(
     new T.BoxGeometry(.45,.20,.42).translate(.225,0,.11),
     new T.ShaderMaterial({
-      name:'GT500 / side exhaust',
+      name:road?'Supra / rear exhaust':'GT500 / side exhaust',
       uniforms:{flow:{value:flow},lip:{value:exhaust.radius*.86},sweep:{value:exhaust.sweep}},
       transparent:true,depthWrite:false,blending:T.AdditiveBlending,
       vertexShader:`
@@ -50,13 +52,18 @@ export function sideExhaust(suspension){
           gl_FragColor=vec4(light*(ds*18.),1.);
         }`
     }))
-  volume.name='GT500 / side exhaust'
-  volume.position.set(exhaust.x+.005,exhaust.y,exhaust.z)
-  volume.visible=false
-  suspension.add(volume)
+  const outlets=exhaust.dual?[volume,volume.clone()]:[volume]
+  for(let i=0;i<outlets.length;i++){
+    const jet=outlets[i]
+    jet.name=volume.material.name
+    jet.position.set((i?-1:1)*exhaust.x+(road?0:.005),exhaust.y,exhaust.z+(road?.005:0))
+    if(road)jet.rotation.y=-Math.PI/2
+    jet.visible=false
+    suspension.add(jet)
+  }
   return car=>{
     const {jet=0,overrun=0,pulse=0,speed=0}=car
-    volume.visible=jet>.004||overrun>.004
-    flow.set(jet,overrun,pulse,Math.min(.5,speed*.009))
+    for(const outlet of outlets)outlet.visible=jet>.004||overrun>.004
+    flow.set(jet,overrun,pulse,road?0:Math.min(.5,speed*.009))
   }
 }

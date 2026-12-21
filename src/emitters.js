@@ -9,6 +9,9 @@ const project=/* glsl */`
   uniform float emittingSide;
   varying vec4 lampFootprint;
   varying float lensPower;
+  #ifdef GRID_DIFFUSER
+    varying vec2 lampAxis;
+  #endif
   float det2(vec2 a,vec2 b){ return abs(a.x*b.y-a.y*b.x); }
   void diffuser(inout vec4 viewPos,inout vec4 clipPos){
     mat4 frame=modelViewMatrix*instanceMatrix;
@@ -44,6 +47,9 @@ const project=/* glsl */`
     vec2 b=vec2(-a.y,a.x);
     float span=max(.0001,abs(dot(x,a))+abs(dot(y,a))+abs(dot(z,a)));
     vec2 radius=.5*vec2(span,area/span);
+    #ifdef GRID_DIFFUSER
+      lampAxis=a;
+    #endif
     vec2 local=position.xy*2.*(radius+1.501);
     lampFootprint=vec4(local,radius);
     // Place the optical surface on the front of the lens, keeping the
@@ -63,6 +69,9 @@ const project=/* glsl */`
 const integrate=/* glsl */`
   varying vec4 lampFootprint;
   varying float lensPower;
+  #ifdef GRID_DIFFUSER
+    varying vec2 lampAxis;
+  #endif
   // Integral from -infinity to t. The difference across both edges is
   // continuous even for a 0.05 pixel high lens crossing a sample centre.
   vec2 integratedLight(vec2 t){
@@ -70,10 +79,33 @@ const integrate=/* glsl */`
     vec2 tail=mix(.5-.75*a+a*a*a/3.,k*k*k/6.,step(.5,a));
     return mix(tail,1.-tail,step(vec2(0.),t));
   }
+  #ifdef GRID_DIFFUSER
+    // The two 1D integrals below assume the sample grid is parallel to
+    // the rectangle. Tiny diagonal filaments rotate through that grid on
+    // the wheel. Integrate five sub-pixel emitters in screen axes so their
+    // bilinear weights sum to one at *every* fractional pixel centre.
+    float pointFlux(vec2 p){
+      vec2 w=max(vec2(0.),1.-abs(p));
+      return w.x*w.y;
+    }
+    float glowingLine(vec2 radii){
+      vec2 q=lampFootprint.xy;
+      vec2 offset=lampAxis*q.x+vec2(-lampAxis.y,lampAxis.x)*q.y;
+      vec2 d=lampAxis*(.4*radii.x);
+      float sum=pointFlux(offset)+pointFlux(offset-d)+pointFlux(offset+d)
+        +pointFlux(offset-2.*d)+pointFlux(offset+2.*d);
+      return sum*.8*radii.x*radii.y;
+    }
+  #endif
   float lampCoverage(){
     vec2 p=abs(lampFootprint.xy),r=lampFootprint.zw;
     vec2 coverage=integratedLight(r-p)-integratedLight(-r-p);
-    return lensPower*clamp(coverage.x*coverage.y,0.,1.);
+    float light=coverage.x*coverage.y;
+    #ifdef GRID_DIFFUSER
+      float weight=(1.-smoothstep(2.42,3.56,r.x))*(1.-smoothstep(.18,.395,r.y));
+      light=mix(light,glowingLine(r),weight);
+    #endif
+    return lensPower*clamp(light,0.,1.);
   }
 `
 

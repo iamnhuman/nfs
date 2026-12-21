@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {body,lights as optics} from './gt500.js'
+import {body as gtBody,lights as optics} from './gt500.js'
 import {HALF_WIDTH} from './track.js'
 import {hallWeight} from './depot.js'
 
@@ -40,6 +40,7 @@ function edge(a,b,normalX,normalZ,low,high,kind){
   return {x:a.x,z:a.z,dx:b.x-a.x,dz:b.z-a.z,normalX,normalZ,low,high,kind}
 }
 function hull(car,list){
+  const body=car.spec?.body??gtBody
   const x=car.x,z=car.z,s=Math.sin(car.heading),c=Math.cos(car.heading)
   const at=(u,v)=>({x:x+c*u+s*v,z:z-s*u+c*v})
   for(const k of [-1,1]){
@@ -115,7 +116,7 @@ export class HeadlampBounce{
     const c=Math.cos(car.heading),s=Math.sin(car.heading)
     const intensity=headlampIntensity({night:weather.night,shelter:hallWeight(car.x,car.z)})
     for(const side of [-1,1]){
-      const [lateral,height,front]=optics.front
+      const [lateral,height,front]=(car.spec?.lights??optics).front
       const x=car.x+lateral*side*c+front*s,z=car.z-lateral*side*s+front*c
       for(const ray of rays){
         const u=ray.u+side*.0318,dx=-s+c*u,dz=-c-s*u,dy=ray.v-.0528

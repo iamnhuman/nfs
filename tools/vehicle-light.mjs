@@ -2,13 +2,17 @@
 import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {availableParallelism} from 'node:os'
+import {ground} from '../src/vehicle-light.js'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 
+const assetDir=process.argv.includes('--draft')?'.cache/design/':'public/assets/'
+const asset=process.argv[2]??'supra'
+if(!['a80','a90','supra'].includes(asset))throw Error('Unknown body: '+asset)
 globalThis.self=globalThis
 globalThis.createImageBitmap=async()=>({width:1,height:1})
-const glb=Uint8Array.from(readFileSync('public/assets/supra.glb')).buffer
+const glb=Uint8Array.from(readFileSync(assetDir+asset+'.glb')).buffer
 const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(glb,'')
 scene.updateMatrixWorld(true)
 
@@ -24,7 +28,8 @@ scene.traverse(o=>{
   triangles+=index.count/3
   entries.push([o.name,attributes.position.count,index.count])
 })
-const samples=new Float32Array(7*vertices),panels=new Float32Array(10*triangles)
+const pointCount=vertices+ground.width*ground.height
+const samples=new Float32Array(7*pointCount),panels=new Float32Array(10*triangles)
 let v=0,t=0
 const p=new T.Vector3(),n=new T.Vector3()
 for(const mesh of meshes){
@@ -46,19 +51,31 @@ for(const mesh of meshes){
     panels[t++]=group
   }
 }
+// A horizontal receiver shares the same BVH and cosine quadrature as
+// the paint. Include all four tyres, brake assemblies and undertrays.
+// Rows advance from the nose to the tail in vehicle-local metres.
+for(let z=0;z<ground.height;z++)for(let x=0;x<ground.width;x++){
+  samples[v]=(x+.5-ground.width/2)/ground.density
+  // Start just below the lowest tread. The C++ origin bias is +1.6 mm.
+  // A ray starting inside a tyre would see the far side of the rubber.
+  samples[v+1]=-.005
+  samples[v+2]=(z+.5-ground.height/2)/ground.density
+  samples[v+4]=1
+  v+=7
+}
 mkdirSync('.cache',{recursive:true})
-const input='.cache/vehicle.bin',out='.cache/visibility.bin'
-writeFileSync(input,Buffer.concat([Buffer.from(new Uint32Array([vertices,triangles]).buffer),
+const input='.cache/'+asset+'-vehicle.bin',out='.cache/'+asset+'-visibility.bin'
+writeFileSync(input,Buffer.concat([Buffer.from(new Uint32Array([pointCount,triangles]).buffer),
   Buffer.from(samples.buffer),Buffer.from(panels.buffer)]))
-const spp=Number(process.env.SAMPLES)||384
+const spp=Number(process.env.SAMPLES)||640
 const jobs=Number(process.env.BAKE_JOBS)||Math.min(7,Math.max(1,availableParallelism()-2))
 execFileSync(process.env.CXX||'c++',['-std=c++17','-O3','-ffast-math','-Wall','-Wextra',
-  'tools/bounce.cpp','-o','.cache/visibility'],{stdio:'inherit'})
-execFileSync('.cache/visibility',['--vehicle',input,out,String(spp),String(jobs)],{stdio:'inherit'})
+  'tools/bounce.cpp','-o','.cache/'+asset+'-visibility'],{stdio:'inherit'})
+execFileSync('.cache/'+asset+'-visibility',['--vehicle',input,out,String(spp),String(jobs)],{stdio:'inherit'})
 
 const source=readFileSync(out)
-if(source.byteLength!==vertices*16)throw Error('Incomplete vehicle light calculation')
-const result=new Float32Array(source.buffer,source.byteOffset,4*vertices)
+if(source.byteLength!==pointCount*16)throw Error('Incomplete vehicle light calculation')
+const result=new Float32Array(source.buffer,source.byteOffset,4*pointCount)
 const packed=Buffer.alloc(4*vertices)
 v=0
 const byte=x=>Math.round(T.MathUtils.clamp(x,0,1)*255)
@@ -81,11 +98,17 @@ for(const mesh of meshes){
   }
   console.log(mesh.name,(energy/count).toFixed(3))
 }
+const footprint=Buffer.alloc(ground.width*ground.height)
+for(let i=0;i<footprint.length;i++){
+  const visible=result[v+4*i+3]
+  if(!(visible>=0&&visible<=1.000001))throw Error('Invalid ground visibility')
+  footprint[i]=byte(visible)
+}
 const meta=Buffer.from(JSON.stringify(entries))
 const header=Buffer.alloc(12+meta.length)
-header.write('VIS1')
+header.write('VIS2')
 header.writeUInt32LE(meta.length,4)
 header.writeUInt32LE(spp,8)
 meta.copy(header,12)
-writeFileSync('.cache/supra-light.bin',Buffer.concat([header,packed]))
-renameSync('.cache/supra-light.bin','public/assets/supra-light.bin')
+writeFileSync('.cache/'+asset+'-light.bin',Buffer.concat([header,packed,footprint]))
+renameSync('.cache/'+asset+'-light.bin',assetDir+asset+'-light.bin')

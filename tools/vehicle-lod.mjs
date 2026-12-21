@@ -5,9 +5,12 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {MeshoptSimplifier as simplify} from 'meshoptimizer/simplifier'
 
+const assetDir=process.argv.includes('--draft')?'.cache/design/':'public/assets/'
+const asset=process.argv[2]??'supra'
+if(!['a80','a90','supra'].includes(asset))throw Error('Unknown body: '+asset)
 globalThis.self=globalThis
 globalThis.createImageBitmap=async()=>({width:1,height:1})
-const bytes=fs.readFileSync('public/assets/supra.glb')
+const bytes=fs.readFileSync(assetDir+asset+'.glb')
 const gltf=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(Uint8Array.from(bytes).buffer,'')
 await simplify.ready
 const entries=[],parts=[]
@@ -47,5 +50,5 @@ header.writeUInt32LE(0x38364c44,0)
 header.writeUInt32LE(meta.length,4)
 meta.copy(header,8)
 const result=Buffer.concat([header,...parts])
-fs.writeFileSync('public/assets/supra-lod.bin',result)
+fs.writeFileSync(assetDir+asset+'-lod.bin',result)
 console.log(source,'triangles, reduced to',total,'for secondary passes,',result.length,'bytes')

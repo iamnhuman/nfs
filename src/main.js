@@ -11,4 +11,8 @@ function error(e){
   get('retry').onclick=()=>location.reload()
 }
 const releaseAssets=mountAssets()
-start(error).catch(error).finally(releaseAssets)
+// Release the city blobs after loading. Leave the resolver mounted for
+// the other two cars, including in the double-clickable offline edition.
+const freeLoaded=()=>releaseAssets?.(true)
+start(error,undefined,null,freeLoaded).then(freeLoaded,err=>{releaseAssets?.();error(err)})
+window.addEventListener('pagehide',event=>{if(!event.persisted)releaseAssets?.()})

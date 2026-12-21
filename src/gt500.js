@@ -12,9 +12,9 @@ export const axle=Object.freeze({
 })
 export const exhaust=Object.freeze({x:.962,y:.158,z:.555,radius:.048,sweep:.156})
 export const lights=Object.freeze({
-  front:[.667,.543,-2.282],rear:[.635,.669,2.222]
+  front:[.622,.510,-2.303],rear:[.607,.651,2.235]
 })
 export const cockpitFrame=Object.freeze({
-  eye:[.325,.935,.388],steering:[.325,.598,-.005],cluster:[.325,.733,-.403],
+  headroom:.157,eye:[.325,.935,.388],steering:[.325,.598,-.005],cluster:[.325,.733,-.403],
   mirror:[-.073,.934,-.262],tilt:-.263
 })

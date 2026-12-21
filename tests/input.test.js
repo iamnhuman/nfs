@@ -15,6 +15,7 @@ test('touch, keyboard and gamepad input combine and release cleanly on focus los
   const axes=[.64]
   const pad={mapping:'standard',connected:true,buttons,axes}
   let resumed=0,paused=0,cameras=0,weather=0,suspended=0
+  const garage=[]
   const page=surface()
   page.querySelectorAll=()=>[left,gas]
   page.getElementById=()=>surface()
@@ -25,7 +26,7 @@ test('touch, keyboard and gamepad input combine and release cleanly on focus los
   try{
     const controller=controls({
       camera(){cameras++},climate(){weather++},pause(){paused++},suspend(){suspended++},
-      playClip(){return false}
+      cycleCar(direction){garage.push(direction)},playClip(){return false}
     },{unlock(){resumed++}})
     gas.send('pointerdown',{pointerId:3});left.send('pointerdown',{pointerId:2})
     assert.equal(controller.read().throttle,1);assert.equal(controller.read().steer,1)
@@ -42,6 +43,13 @@ test('touch, keyboard and gamepad input combine and release cleanly on focus los
     buttons[9].value=buttons[3].value=buttons[12].value=1
     for(let i=0;i<23;i++)controller.poll()
     assert.deepEqual([paused,cameras,weather],[1,1,1])
+    for(const index of [15,14]){
+      buttons[index].value=1
+      for(let i=0;i<6;i++)controller.poll()
+      buttons[index].value=0
+      controller.poll()
+    }
+    assert.deepEqual(garage,[1,-1])
     const input=controller.read()
     assert.ok(input.steer<-.1&&input.steer>-.75)
     assert.deepEqual([input.throttle,input.brake,input.handbrake,input.back,input.boost],[.633,.172,1,1,1])

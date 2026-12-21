@@ -1,8 +1,9 @@
 import * as T from 'three'
-import {cockpitFrame} from './gt500.js'
+import {cockpitFrame as gtCabin} from './gt500.js'
 import {pt} from './structure.js'
+import {vortices} from './vortices.js'
 
-// Loft a closed padded leather section along a spline. Each station has its
+// Loft each joint of the curled fingers around the steering rim. Each station has its
 // own two radii. Use a parallel-transport frame around bent fingertips.
 function tailor(){
   const p=[],rgb=[],indices=[]
@@ -95,10 +96,32 @@ function sleeve(){
   return build()
 }
 
-export function driverArms(wheel,suspension){
+export function driverArms(wheel,suspension,smoke,cockpitFrame=gtCabin){
   const hands=gauntlet(),arms=sleeve()
-  const fabric=new T.MeshStandardMaterial({name:'Stitched driving gloves',vertexColors:true,roughness:.83,
-    metalness:.022,emissive:0x080808,side:T.DoubleSide})
+  // The close view retains the grip and finger geometry. Lava-like
+  // filaments drift over it in material space as the hands turn the wheel.
+  const fabric=new T.MeshStandardMaterial({name:'Cinder / hands',color:0x0e1014,roughness:.83,
+    metalness:.01,side:T.DoubleSide})
+  fabric.onBeforeCompile=shader=>{
+    shader.uniforms.cinderTime=smoke.age
+    shader.uniforms.cinderFire=smoke.fire
+    shader.uniforms.cinderNoise={value:vortices()}
+    shader.vertexShader='varying vec3 joint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\njoint=position;')
+    shader.fragmentShader=`
+      uniform highp sampler3D cinderNoise;
+      varying vec3 joint;
+      uniform float cinderTime,cinderFire;
+    `+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+      vec3 q=joint*vec3(3.9,2.1,3.9);
+      vec3 base=texture(cinderNoise,q+vec3(0.,-cinderTime*.13,0.)).rgb;
+      vec3 detail=texture(cinderNoise,2.6*q+base*.114).rgb;
+      float vein=abs(.5-base.r+(.5-detail.r)*.32);
+      float red=(1.-smoothstep(.009,.052+fwidth(vein),vein))*smoothstep(.54,.95,base.g);
+      totalEmissiveRadiance+=cinderFire*vec3(.42,.027,.003)*(red+.073*base.g*base.r);
+      diffuseColor.rgb*=.2+base.b*1.8;
+    `)
+  }
   const up=pt(0,1,0)
   const links=[]
   for(const side of [-1,1]){
@@ -113,11 +136,9 @@ export function driverArms(wheel,suspension){
     links.push({glove,forearm,wrist,elbow:pt(...cockpitFrame.eye).add(pt(side*.232,-.547,-.139))})
   }
   const temp=new T.Vector3()
-  return active=>{
+  function pose(){
     wheel.updateMatrix()
     for(const {glove,forearm,wrist,elbow} of links){
-      glove.visible=forearm.visible=active
-      if(!active)continue
       glove.updateMatrix()
       forearm.position.copy(wrist).applyMatrix4(glove.matrix).applyMatrix4(wheel.matrix)
       temp.subVectors(elbow,forearm.position)
@@ -125,126 +146,8 @@ export function driverArms(wheel,suspension){
       forearm.quaternion.setFromUnitVectors(up,temp.normalize())
     }
   }
-}
-
-// Driver seen through the exterior glass. The suit shares the forearm elbow
-// anchors and the visor centre follows the eye point of the right-hand seat.
-function raceSuit(){
-  const {piece,build}=tailor()
-  const across=[1,0,0]
-  piece(graphite,[
-    [0,.357,.15,.071,.055],[0,.418,.147,.143,.099],[0,.582,.168,.149,.119],
-    [0,.767,.231,.179,.129],[0,.816,.259,.193,.112],[0,.86,.26,.125,.089],
-    [0,.882,.26,.031,.044]
-  ],across,26,18)
-  for(const side of [-1,1]){
-    const x=side*.161
-    const strap=side*.092
-    piece(carbon,[
-      [x*.71,.84,.247,.054,.053],[x,.802,.231,.082,.082],
-      [side*.195,.714,.192,.069,.064],[side*.216,.602,.147,.062,.068],
-      [side*.232,.523,.136,.064,.056],[side*.235,.493,.132,.022,.025]
-    ],across,18,13)
-    piece(0x852817,[
-      [strap,.463,.088,.022,.011],[strap*.81,.619,.051,.025,.012],
-      [strap,.764,.105,.026,.011],[strap,.854,.169,.026,.013],
-      [strap,.87,.26,.025,.012],[strap,.842,.362,.022,.014]
-    ],across,18,9)
-    piece(0xaba287,[
-      [x,.831,.18,.011,.008],[side*.217,.819,.213,.012,.01],
-      [side*.24,.724,.146,.011,.009],[side*.26,.61,.117,.008,.008]
-    ],[0,0,1],12,8)
-  }
-  piece(carbon,[[0,.817,.258,.074,.067],[0,.849,.252,.084,.079],[0,.945,.237,.073,.071]],across)
-  return build()
-}
-
-function fullFace(){
-  const vertices=[],rgb=[],tri=[],finish=[]
-  const rings=[
-    // Height, width, distance to chin, distance to nape
-    [-.143,.064,.114,.04],[-.137,.089,.152,.08],[-.128,.106,.165,.102],
-    [-.119,.113,.17,.116],[-.092,.126,.174,.125],[-.061,.131,.166,.137],
-    [-.044,.132,.159,.145],[-.033,.132,.157,.148],[.006,.133,.153,.152],
-    [.048,.13,.141,.143],[.059,.126,.136,.14],[.065,.123,.127,.139],
-    [.088,.112,.111,.13],[.115,.093,.086,.101],[.138,.068,.061,.072],
-    [.149,.046,.036,.045],[.155,.012,.01,.017],[.156,.0002,.0002,.0002]
-  ]
-  const n=72
-  const color=new T.Color()
-  // Panels split at the visor seal so its rim has an independent highlight.
-  for(let j=0;j<rings.length-1;j++){
-    for(let i=0;i<n;i++){
-      const a=(i+.5-n/2)*2*Math.PI/n
-      const front=Math.abs(a)<1.44
-      const visor=j>=6&&j<=9&&front
-      const trim=front&&(j===6||j===9||Math.abs(a)>1.306&&visor)
-      const pinstripe=j===2||j===10
-      const vent=(j===4&&Math.abs(a)<.4)||(j===11&&Math.abs(Math.abs(a)-.61)<.095)
-      const cap=Math.abs(a)>.61&&Math.abs(a)<.887&&j>10
-      const coating=trim||vent||j===0?0x101317:visor?0x17212a:pinstripe?0xc63819:
-        cap?0x30363a:0xeadfca
-      const start=vertices.length/3
-      for(const [u,k] of [[i,j],[i+1,j],[i+1,j+1],[i,j+1]]){
-        const [y,w,f,b]=rings[k]
-        const angle=(u-n/2)*2*Math.PI/n
-        const c=Math.cos(angle)
-        const glass=visor?1.022:1
-        vertices.push(w*Math.sin(angle)*glass,y,-c*(c>0?f:b)*glass)
-        color.set(coating)
-        rgb.push(color.r,color.g,color.b)
-        finish.push(visor?1:0)
-      }
-      tri.push(start,start+2,start+1,start,start+3,start+2)
-    }
-  }
-  const geometry=new T.BufferGeometry()
-  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
-  geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
-  geometry.setAttribute('visor',new T.Float32BufferAttribute(finish,1))
-  geometry.setIndex(tri)
-  geometry.computeVertexNormals()
-  // Average across coincident ring sections without welding colour seams.
-  const positions=geometry.attributes.position,normals=geometry.attributes.normal
-  const sums=new Map(),ids=[]
-  for(let i=0;i<positions.count;i++){
-    const key=[positions.getX(i),positions.getY(i),positions.getZ(i)].map(n=>Math.round(n*10000)).join()
-    ids.push(key)
-    if(!sums.has(key))sums.set(key,new T.Vector3())
-    sums.get(key).add(new T.Vector3().fromBufferAttribute(normals,i))
-  }
-  for(const n of sums.values())n.normalize()
-  for(let i=0;i<ids.length;i++){
-    const n=sums.get(ids[i])
-    normals.setXYZ(i,n.x,n.y,n.z)
-  }
-  return geometry
-}
-
-export function pilot(suspension){
-  const racer=new T.Group()
-  racer.name='Pilot'
-  racer.position.fromArray(cockpitFrame.eye).sub(pt(0,1.07,.275))
-  const textile=new T.MeshStandardMaterial({name:'Harness and suit',vertexColors:true,side:T.DoubleSide,roughness:.87})
-  const coating=new T.MeshStandardMaterial({name:'Enamel and visor',vertexColors:true,roughness:.24,metalness:.14,envMapIntensity:.41})
-  coating.onBeforeCompile=shader=>{
-    shader.vertexShader='attribute float visor;varying float reflective;\n'+shader.vertexShader
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nreflective=visor;')
-    shader.fragmentShader='varying float reflective;\n'+shader.fragmentShader
-      .replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(.29,.123,reflective);')
-      .replace('#include <metalnessmap_fragment>','float metalnessFactor=mix(.117,.79,reflective);')
-  }
-  const helmet=new T.Mesh(fullFace(),coating)
-  helmet.name='Full-face helmet'
-  const suit=new T.Mesh(raceSuit(),textile)
-  suit.receiveShadow=helmet.receiveShadow=true
-  racer.add(suit,helmet)
-  suspension.add(racer)
-  return (car,inside)=>{
-    racer.visible=!inside
-    const turn=T.MathUtils.clamp(car.lateralAccel/18,-1,1)
-    const accel=T.MathUtils.clamp(car.accel/15,-1,1)
-    helmet.position.set(turn*.014,1.043,.247+.008*accel)
-    helmet.rotation.set(.046+accel*.035,.16*turn-.68*car.slip,-.088*turn,'YXZ')
-  }
+  return {pose,material:fabric,dispose(){
+    for(const {glove,forearm} of links){wheel.remove(glove);suspension.remove(forearm)}
+    hands.dispose();arms.dispose();fabric.dispose()
+  }}
 }

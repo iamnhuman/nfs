@@ -15,6 +15,7 @@ export function preferences(qualityCount,paintCount,climateCount){
   const choice=(value,count)=>Number.isInteger(value)&&value>=0&&value<count?value:0
   const score=value=>Number.isFinite(value)&&value>0?value:0
   return {
+    ...(current?.garage&&typeof current.garage==='object'?{garage:current.garage}:{}),
     quality:choice(prefs.quality,qualityCount),paint:choice(prefs.paint,paintCount),
     aa:typeof prefs.aa==='string'?prefs.aa:'Авто',
     climate:choice(prefs.climate,climateCount),muted:prefs.muted===true,

@@ -44,7 +44,7 @@ function vegetation(map,time,weather){
 
 // Sprays bend around their stems in three dimensions. A spray has a fixed
 // orientation in the world, including in mirrors and shadow maps.
-function leaves(root,label,{canopy,depth},random){
+export function leaves(root,label,{canopy,depth},random){
   const pos=[],uv=[],index=[],colors=[]
   const p=new T.Vector3(),rot=new T.Quaternion()
   function cluster(start,heading,pitch,roll,w,h,tile,light){

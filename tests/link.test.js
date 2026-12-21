@@ -21,17 +21,19 @@ test('sharing metadata is in the first response and uses a public JPEG with the 
   assert.equal(tags['og:type'],'website')
   assert.equal(tags['twitter:card'],'summary_large_image')
   assert.equal(tags['og:image:type'],'image/jpeg')
-  assert.match(tags['og:title'],/Bayside GT.*GR Supra GT500/)
+  assert.match(tags['og:title'],/Bayside GT.*GR Supra A90/)
   assert.equal(tags['og:site_name'],'Bayside GT')
   assert.equal(tags['og:title'],tags['twitter:title'])
   for(const key of ['og','twitter']){
-    assert.match(tags[key+':image:alt'],/GR Supra GT500/)
-    assert.match(tags[key+':image'],/\/bayside-gt\.jpg\?v=/)
+    assert.match(tags[key+':image:alt'],/GR Supra A90.*мосту.*закате/)
+    assert.match(tags[key+':image'],/\/bayside-a90\.jpg\?v=/)
   }
-  assert.equal((page.match(/BAYSIDE\s+<span>GT<\/span>/g)||[]).length,3)
+  assert.equal((page.match(/BAYSIDE\s+<span>GT<\/span>/g)||[]).length,4)
   assert.doesNotMatch(page,/AE86|Bayside 86|Trueno/i)
   assert.ok(tags['og:description']&&tags['og:image:alt'])
   assert.equal(tags['twitter:image'],tags['og:image'])
+  assert.equal(tags['twitter:image:alt'],tags['og:image:alt'])
+  assert.match(read('README.md'),/!\[.*?GR Supra A90.*?\]\(public\/bayside-a90\.jpg\)/)
   const img=tags['og:image']
   assert.ok(img.startsWith(site+'public/'))
   assert.equal(tags['og:image:secure_url'],img)
@@ -59,7 +61,7 @@ test('HTML for Pages has the same controls, resolves within /nfs and links the s
   const publicRoot=page.match(/data-public-root="([^"]+)"/)[1]
   const lightVersion=page.match(/data-light-version="([^"]+)"/)[1]
   const vehicleVersion=page.match(/data-vehicle-version="([^"]+)"/)[1]
-  const files=['supra.glb','supra-lod.bin','supra-light.bin']
+  const files=['supra','a90','a80'].flatMap(car=>[car+'.glb',car+'-lod.bin',car+'-light.bin'])
   const digest=createHash('sha256')
   for(const file of files)digest.update(readFileSync('public/assets/'+file))
   assert.equal(vehicleVersion,digest.digest('hex').slice(0,12))

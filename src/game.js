@@ -1,11 +1,12 @@
 import * as T from 'three'
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
-import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
+import {Inspection,inspectionMaps} from './inspection.js'
+import {garageSlots,garageProfile,labelGarage,loadCar} from './garage.js'
+import {vehicle,cars,gt500} from './vehicles.js'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import {CarDynamics,DisplayPose} from './dynamics.js'
 import {Tandem} from './tandem.js'
 import {Pilot,driving} from './pilot.js'
-import {TourCamera} from './tour.js'
+import {TourCamera,vistas} from './tour.js'
 import {DriveAudio} from './audio.js'
 import {TireEffects} from './effects.js'
 import {TireVolume} from './smoke.js'
@@ -13,11 +14,15 @@ import {Circuit,clamp,GRID,HALF_WIDTH} from './track.js'
 import {Run} from './run.js'
 import {makeRoad} from './road.js'
 import {lightWorld,reflectionProbe} from './light.js'
-import {rearMirror} from './mirror.js'
 import {buildHighway} from './highway.js'
+import {footfalls} from './footfalls.js'
+import {spall} from './spall.js'
+import {seaLevel} from './tug.js'
 import {filterDistrictLamps} from './emitters.js'
 import {addSkyline} from './skyline.js'
 import {readMinus} from './minus-model.js'
+import {Pursuit,pursuitPose} from './pursuit.js'
+import {impactSpray,pursuitView,protectCamera,rearPursuit,defeatCamera,defeatSummary} from './intercept.js'
 import {QuayDust} from './ash.js'
 import {addHarbour,HarbourClock,lookout,targets} from './harbour.js'
 import {addDocks} from './docks.js'
@@ -27,7 +32,6 @@ import {addGallery} from './gallery.js'
 import {addObservatory} from './observatory.js'
 import {addGreenery} from './greenery.js'
 import {structuralLighting} from './structural-light.js'
-import {installVehicleLight} from './vehicle-light.js'
 import {Conditions,climates} from './conditions.js'
 import {IrradianceField} from './irradiance.js'
 import {HeadlampBounce} from './bounce.js'
@@ -36,12 +40,10 @@ import {weatherEffects} from './weather-fx.js'
 import {portGlass} from './port-glass.js'
 import {commuter} from './rail.js'
 import {film} from './film.js'
-import {tuneCar} from './supra.js'
-import {installDetail} from './lod.js'
 import {distanceFilter} from './visibility.js'
 import {Telemetry} from './telemetry.js'
 import {FrameBudget,reflectionSize} from './quality.js'
-import {Chase} from './camera.js'
+import {Chase,inspectionAngles} from './camera.js'
 import {PhotoCamera} from './photo.js'
 import {Replay} from './replay.js'
 import {get,createHUD,stopwatch} from './hud.js'
@@ -49,12 +51,12 @@ import {controls} from './input.js'
 import {preferences,save} from './preferences.js'
 
 const colors=[['Жемчуг',0xebece8],['Кармин',0xb81015],['Синий металлик',0x165cbd],
-  ['Мандарин',0xff681c],['Графит',0x292e38]]
+  ['Мандарин',0xff681c],['Графит',0x1e2128]]
 const presets=['Авто','Высокая','Экономная']
 const fixed=1/120
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
 
-async function assets(renderer) {
+async function assets(renderer,spec) {
   const textures=new T.TextureLoader().setPath('/assets/')
   const names={
     asphalt:'asphalt_04_diff_2k',normal:'asphalt_04_nor_gl_2k',roughness:'asphalt_04_rough_2k',
@@ -67,10 +69,9 @@ async function assets(renderer) {
   let done=0
   function tick(r){get('progress').style.transform='scaleX('+(++done/(Object.keys(names).length+10))+')';return r}
   const binary=name=>new T.FileLoader().setResponseType('arraybuffer').loadAsync('/assets/'+name+'.bin').then(tick)
-  const [car,hdr,irradiance,air,lod,visibility,cityLight,...maps]=await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/supra.glb').then(tick),
-    new HDRLoader().loadAsync('/assets/belfast.hdr').then(tick),
-    binary('irradiance'),binary('air'),binary('supra-lod'),binary('supra-light'),binary('city-light'),
+  const [car,hdr,irradiance,air,cityLight,...maps]=await Promise.all([
+    loadCar(spec,tick),new HDRLoader().loadAsync('/assets/belfast.hdr').then(tick),
+    binary('irradiance'),binary('air'),binary('city-light'),
     binary('minus').then(readMinus).then(rig=>['monster',rig]),
     binary('yard-light').then(bytes=>['yardLight',bytes]),
     binary('collapse').then(bytes=>['collapse',bytes]),
@@ -82,12 +83,14 @@ async function assets(renderer) {
       return tick([key,map])
     })
   ])
-  installVehicleLight(car.scene,visibility)
-  return {model:car.scene,hdr,irradiance,volume:lightVolume(air),lod,cityLight,maps:Object.fromEntries(maps)}
+  return {initial:car,hdr,irradiance,volume:lightVolume(air),cityLight,maps:Object.fromEntries(maps)}
 }
 
-export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),director=null){
+export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),director=null,freeLoaded=null){
   const prefs=preferences(presets.length,colors.length,climates.length)
+  const garage=garageProfile(prefs,colors.length,globalThis.location?.search)
+  const spec=director?.vehicle??(director?gt500:vehicle(garage.selected))
+  const profile=garage[spec.id]
   const small=matchMedia('(pointer: coarse)').matches
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.065,1220)
   const canvas=get('world')
@@ -99,26 +102,30 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   renderer.shadowMap.type=T.PCFSoftShadowMap
   const type=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')
     ? T.HalfFloatType:T.UnsignedByteType
-  const {model,hdr,irradiance,volume,lod,cityLight,maps}=await assets(renderer)
+  const {initial,hdr,irradiance,volume,cityLight,maps}=await assets(renderer,spec)
   get('stage').textContent='Подготовка освещения'
   await nextFrame()
   const track=new Circuit()
-  const car=new CarDynamics()
-  const tandem=new Tandem(track,prefs.pairBest||0)
+  const car=new CarDynamics(spec)
+  const tandem=new Tandem(track,profile.pairBest)
   const mainPose=new DisplayPose(car),otherPose=new DisplayPose(tandem.car)
   // Inherit live tandem stats and controls, but give graphics a private pose.
   const visiblePair=Object.create(tandem)
   visiblePair.car=otherPose.visible
-  const audio=new DriveAudio()
+  const audio=new DriveAudio(spec.cylinders)
+  audio.selectEngine(spec)
   canvas.addEventListener('pointerdown',()=>audio.unlock())
-  const run=new Run(track.length,prefs.record,prefs.lap)
+  const run=new Run(track.length,profile.record,profile.lap)
   const replay=new Replay()
   const hud=createHUD(track)
   const chase=new Chase(camera,canvas,track)
   const demo=director?null:new URLSearchParams(globalThis.location?.search).get('demo')
-  const watchLap=demo==='lap'||demo==='cinema'
+  const initialView=!director&&!demo&&new URLSearchParams(globalThis.location?.search).get('view')
+  chase.front=initialView==='front'
+  const vista=vistas.get(demo)
+  const watchLap=demo==='lap'||demo==='cinema'||!!vista
   let preferredClimate=prefs.climate||0,pilot=null,tour=null
-  const weather=new Conditions(demo==='lap'?2:demo==='cinema'?0:preferredClimate)
+  const weather=new Conditions(vista?.sky??(demo==='lap'?2:demo==='cinema'?0:preferredClimate))
   const bounce=new HeadlampBounce(track,small)
   const field=new IrradianceField(irradiance,track.length,maps,bounce.lights)
   const illuminate=lightWorld(scene,hdr,small,weather)
@@ -129,7 +136,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const road=makeRoad(scene,track,maps,weather,mist)
   road.mirror.texture.type=type
   const probe=reflectionProbe(renderer,scene,road.road,small,type,field,weather)
-  buildHighway(scene,track,maps)
+  const fixtures=buildHighway(scene,track,maps)
   const strikes=targets(),encounter=new HarbourClock(prefs.leviathan)
   const skyline=addSkyline(scene,weather,{...maps,hdr,cityLight,
     energy:field.uniforms.energy,useBake:field.uniforms.useBake},strikes)
@@ -138,25 +145,29 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   addDepot(scene,maps)
   addWaterside(scene,track,maps,weather)
   addGallery(scene,track,maps)
-  const observation=addObservatory(scene,maps)
+  const observation=addObservatory(scene,{...maps,hdr},weather)
   const planting=addGreenery(scene,track,maps,weather)
   structuralLighting(scene)
   filterDistrictLamps(scene)
   const cull=distanceFilter(scene)
+  const damage=footfalls(scene,track,road.road,fixtures)
   const dust=new QuayDust(small,camera),motions=[]
   const harbour=addHarbour(scene,weather,{...maps,hdr},strikes,skyline.children[0].material,small,renderer,{dust,motions,entries:illuminate.tide.entries})
+  const pursuit=new Pursuit(track)
+  const spray=impactSpray(scene,small,weather)
+  const stones=spall(scene,track,small)
+  const hunter=pursuitView(scene,renderer,small,type,skyline)
+  const avoidFeet=protectCamera(scene.getObjectByName('Godzilla / Minus'),track)
+  let lost=false,linger=0
   const animateTrain=commuter(scene,maps,portWindows)
   illuminate.tide.bind(camera,type)
-  // Clone the unmodified node hierarchy before detaching the wheel groups.
-  // Vertex buffers and images are shared. Mutable materials stay independent.
-  const partnerModel=model.clone(true)
-  partnerModel.traverse(o=>{if(o.isMesh)o.material=o.material.clone()})
-  const detail=installDetail(model,lod,camera)
-  const toyota=tuneCar(scene,model,probe,weather)
-  const rear=rearMirror(toyota,probe,small,type)
+  const assemble=garageSlots(camera,probe,weather,small,type,field)
+  let slot=await assemble(spec,initial)
+  let {detail,toyota,rear}=slot
+  let loading=null,inspection=null,displayMaps=null,preparing=false
+  scene.add(toyota.rig)
   field.apply(scene)
   field.apply(road.road,'road')
-  field.apply(toyota.rig,'vehicle')
   const particles=new TireEffects(scene,small)
   const airParticles=weatherEffects(scene,camera,small,volume,illuminate.sunLight)
   const lens=film(renderer,small,type,weather,illuminate.sunLight,volume,mist,dust,motions)
@@ -166,7 +177,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
   const photo=new PhotoCamera(canvas,track,()=>{renderOnce=true})
   let cursor=track.nearest(spawn.x,spawn.z)
   let elapsed=0,accum=0,prev=0,lastImpact=-1,frame=0
-  let quality=prefs.quality||0,paint=prefs.paint||0,scale=1,fine=true
+  let quality=prefs.quality||0,paint=profile.paint,scale=1,fine=true
   let aa=lens.options.includes(prefs.aa)?prefs.aa:'Авто'
   const poses={main:toyota.cabinPose,partner:null,cockpit:false}
   const performanceBudget=new FrameBudget()
@@ -182,6 +193,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     if(!pilot)return
     leaveTour()
     pilot=null
+    pursuit.reset()
     get('run').hidden=false
     run.join(track.raceDistance(cursor.m))
     hud.say('Ты за рулём')
@@ -190,12 +202,13 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     takeWheel()
     replay.reset();lens.cut()
     if(on&&!partner){
-      installDetail(partnerModel,lod,camera)(true)
-      partner=tuneCar(scene,partnerModel,probe,weather,true)
-      partnerLight=new IrradianceField(irradiance,track.length,maps,bounce.lights)
-      partnerLight.uniforms.useBake=field.uniforms.useBake
-      partnerLight.apply(partner.rig,'vehicle')
-      partnerTires=new TireEffects(scene,small,8201)
+      if(!partnerLight){
+        partnerLight=new IrradianceField(irradiance,track.length,maps,bounce.lights)
+        partnerLight.uniforms.useBake=field.uniforms.useBake
+        partnerTires=new TireEffects(scene,small,8201)
+      }
+      partner=slot.createPartner(partnerLight)
+      scene.add(partner.rig)
     }
     tandem.active=on
     tandem.reset(car,cursor)
@@ -206,18 +219,69 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     hud.pair(tandem);renderOnce=true
     clipLabel()
   }
+  function remember(){
+    garage.selected=car.spec.id
+    Object.assign(garage[car.spec.id],{paint,record:run.record,lap:run.bestLap,pairBest:tandem.best})
+  }
   function persist(){
-    save({quality,aa,paint,muted:audio.muted,record:run.record,lap:run.bestLap,climate:preferredClimate,pairBest:tandem.best,leviathan:encounter.enabled})
+    remember()
+    save({quality,aa,paint,muted:audio.muted,record:run.record,lap:run.bestLap,climate:preferredClimate,
+      pairBest:tandem.best,leviathan:encounter.enabled,garage})
+  }
+  async function selectCar(index){
+    if(preparing||loading||photo.active||replay.active||lost)return
+    if(started&&!paused){
+      if(index===undefined)pause()
+      return
+    }
+    const next=cars[index??((cars.indexOf(car.spec)+1)%cars.length)]
+    if(!next||next===car.spec)return
+    loading=next
+    controlsState.clear()
+    labelGarage(car.spec,loading)
+    let replacement
+    try{
+      replacement=await assemble(next)
+      freeLoaded?.()
+    }catch(err){
+      console.error(err)
+      loading=null
+      labelGarage(car.spec,null,true)
+      return
+    }
+    remember()
+    scene.remove(toyota.rig)
+    if(partner)scene.remove(partner.rig)
+    partner=null
+    partnerTires?.reset()
+    slot=replacement
+    toyota=slot.toyota;rear=slot.rear;detail=slot.detail
+    scene.add(toyota.rig)
+    poses.main=toyota.cabinPose
+    car.spec=next
+    tandem.car.spec=next
+    const saved=garage[next.id]
+    paint=saved.paint
+    run.record=saved.record;run.bestLap=saved.lap
+    tandem.best=saved.pairBest
+    audio.selectEngine(next)
+    pairChanged=true;loading=null
+    const elevation=chase.elevation
+    chase.mode=0
+    restart()
+    if(inspection)chase.align(elevation)
+    chase.showcase=true
+    settings();resize();persist()
+    labelGarage(next)
   }
   function resize(){
     const width=innerWidth||1,height=innerHeight||1
     const budget=director?.fullSize?width*height:quality===1?4000000:quality===2?760000:small?1050000:2440000
-    const displayScale=photo.active?1:scale
+    const displayScale=photo.active||inspection?1:scale
     const dpr=Math.min(devicePixelRatio,2,Math.sqrt(budget/(width*height)))*displayScale
     const w=Math.max(1,Math.floor(width*dpr)),h=Math.max(1,Math.floor(height*dpr))
     camera.aspect=width/height
     fine=quality===1||(!small&&quality===0&&(photo.active||performanceBudget.detailed))
-    detail(!photo.active&&!fine)
     const actual=lens.quality(fine,aa,photo.active)
     get('aliasLabel').textContent=aa==='Авто'?'Авто · '+actual:aa
     lens.resize(w,h)
@@ -229,6 +293,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     road.mirror.setSize(mirror.w,mirror.h)
     illuminate.tide.resize(w,h,fine)
     get('qualityLabel').textContent=presets[quality]
+    if(inspection)inspection.frame=0
     renderOnce=true
   }
   function settings(){
@@ -241,12 +306,73 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     get('sound').setAttribute('aria-pressed',String(!audio.muted))
     renderOnce=true
   }
+  function showInspection(on,launch=false){
+    if(!on){
+      inspection?.dispose()
+      inspection=null
+    }else inspection=new Inspection(renderer,displayMaps,type,small)
+    const button=get('inspect')
+    button.setAttribute('aria-pressed',String(on))
+    button.textContent=on?'На трассу':'Осмотр'
+    button.title=on?'Вернуться на старт (O)':'Осмотреть машину (O)'
+    get('hud').classList.toggle('inspecting',on)
+    get('camera').title=on?'Ракурс осмотра (C)':'Камера (C)'
+    chase.front=on||initialView==='front'
+    chase.inspection=on
+    chase.mode=0
+    chase.clearDrag()
+    chase.reset(car,launch)
+    audio.setPaused(on||paused)
+    prev=0
+    refresh=renderOnce=true
+    lens.cut();lens.meterCut()
+    resize()
+  }
+  async function toggleInspection(){
+    if(director||loading||preparing||paused||replay.active||photo.active||lost)return
+    if(started){hud.say('Осмотр доступен на старте');return}
+    if(inspection){showInspection(false);return}
+    const button=get('inspect')
+    button.disabled=preparing=true
+    button.textContent='Загрузка…'
+    controlsState.clear()
+    try{
+      if(!displayMaps){
+        displayMaps=await inspectionMaps(renderer,maps,type)
+        freeLoaded?.()
+      }
+      showInspection(true)
+    }catch(err){
+      console.error(err)
+      button.textContent='Осмотр'
+      hud.say('Не удалось загрузить освещение')
+    }finally{
+      button.disabled=preparing=false
+    }
+  }
+  chase.onPinch=(...args)=>{
+    if(inspection&&!paused)inspection.pinch(...args)
+  }
+  canvas.addEventListener('wheel',e=>{
+    if(!inspection||paused)return
+    e.preventDefault()
+    const rect=canvas.getBoundingClientRect()
+    inspection.magnify(e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1),
+      (e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height)
+  },{passive:false})
+  canvas.addEventListener('dblclick',()=>{
+    if(!inspection||paused)return
+    inspection.resetLens()
+    chase.reset(car)
+  })
   function pause(){
+    if(lost&&!replay.active)return
     if(photo.active){togglePhoto();return}
     if(replay.active){toggleReplay();return}
     paused=!paused
+    if(pursuit.current)renderOnce=true
     controlsState.clear()
-    audio.setPaused(paused)
+    audio.setPaused(paused||!!inspection)
     get('menu').hidden=!paused
     get('hud').hidden=paused||clean
     hud.records(run)
@@ -256,10 +382,12 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     if(!paused)prev=0
   }
   function togglePhoto(){
+    if(lost&&!replay.active)return
+    if(inspection)showInspection(false)
     if(paused)pause()
     if(photo.active)photo.active=false
     else photo.begin(replay.active?replay.current.car:mainPose.visible,camera)
-    chase.drag=null
+    chase.clearDrag()
     chase.blocked=photo.active||replay.active
     controlsState.clear()
     audio.setPaused(photo.active||replay.active&&replay.hold)
@@ -293,10 +421,13 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       }
     }
     controlsState.clear()
-    chase.drag=null;chase.blocked=replay.active
+    chase.clearDrag();chase.blocked=replay.active||lost
     get('playback').hidden=!replay.active
-    get('hud').hidden=replay.active||clean
-    audio.setPaused(false)
+    get('hud').hidden=replay.active||clean||lost
+    get('defeat').hidden=!lost||replay.active
+    get('exitReplay').textContent=lost?'Результат ↗':'Заезд ↗'
+    if(lost)linger=.95
+    audio.setPaused(lost&&!replay.active)
     refresh=renderOnce=true;prev=0;lens.cut()
   }
   function clipControls(){
@@ -313,23 +444,37 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     if(paused)pause()
     replay.reset()
     leaveTour()
-    run.reset();particles.reset();chase.reset();encounter.reset()
+    run.reset();particles.reset();encounter.reset();pursuit.reset()
+    lost=false;linger=0;chase.blocked=false;chase.clearDrag()
+    get('defeat').hidden=get('pursuit').hidden=true
+    get('hud').hidden=clean
+    controlsState.clear()
+    audio.setPaused(!!inspection)
+    inspection?.resetLens()
+    prev=0
     pilot=automatic?new Pilot(track):null
-    if(automatic&&demo==='cinema'&&!chase.reduced){
-      tour=new TourCamera(track)
+    if(automatic&&(demo==='cinema'||vista)&&!chase.reduced){
+      tour=new TourCamera(track,vista)
       get('hud').classList.add('tour')
     }
     get('run').hidden=automatic
-    car.reset(spawn.x,spawn.z,spawn.heading)
+    const entry=automatic&&vista?track.at(vista.origin):spawn
+    car.reset(entry.x,entry.z,entry.heading)
+    chase.reset(car,automatic)
     mainPose.reset()
     cursor=track.nearest(car.x,car.z)
     if(tandem.active)enablePair(true)
     started=automatic;refresh=true;accum=0;lastImpact=-1;lens.cut()
+    chase.showcase=!automatic&&car.spec!==gt500
+    get('garage').hidden=automatic
     get('notice').classList.remove('show')
     if(chase.mode!==0)chase.preview=0
   }
   const controlsState=controls({
-    pause,restart,photo:togglePhoto,replay:toggleReplay,
+    pause,restart,selectCar,inspect:toggleInspection,photo:togglePhoto,replay:toggleReplay,
+    cycleCar:delta=>selectCar((cars.indexOf(car.spec)+delta+cars.length)%cars.length),
+    loading:()=>preparing||!!loading,
+    defeated:()=>lost&&!replay.active,
     playClip(){
       if(!replay.active||photo.active)return false
       if(replay.clock>=replay.end){refresh=true;lens.cut()}
@@ -354,12 +499,18 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       renderOnce=true
     },
     suspend(){
+      if(lost&&!replay.active){audio.setPaused(true);return}
       if(replay.active){replay.hold=true;renderOnce=true;audio.setPaused(true)}
       else if(started&&!paused&&!photo.active)pause()
     },
     mute(){audio.setMuted(!audio.muted);settings();persist()},
     camera(){
       if(photo.active||paused)return
+      if(inspection){
+        chase.align((chase.elevation+1)%inspectionAngles.length)
+        inspection.resetLens()
+        return
+      }
       if(replay.active){replay.angle();lens.cut();renderOnce=true}
       else if(tour){leaveTour();hud.say('Погоня')}
       else hud.say(chase.change())
@@ -373,8 +524,9 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     harbour(){
       if(replay.active||photo.active)return
       encounter.toggle(cursor.m,elapsed)
+      pursuit.reset()
       refresh=true;lens.cut();settings();persist()
-      if(!paused)hud.say(encounter.enabled?'Годзилла в порту':'Порт спокоен')
+      if(!paused)hud.say(encounter.enabled?'Погоня включена':'Порт спокоен')
     },
     climate(){
       weather.next()
@@ -396,7 +548,13 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     quality(){quality=(quality+1)%presets.length;scale=1;performanceBudget.clear();resize();persist()},
   },audio)
   audio.setMuted(!!prefs.muted)
+  labelGarage(spec)
   settings();resize();restart(watchLap)
+  if(initialView==='garage'){
+    await toggleInspection()
+    const angle=new URLSearchParams(globalThis.location?.search).get('angle')
+    if(inspection)chase.align(Math.max(0,inspectionAngles.indexOf(angle)))
+  }
   window.addEventListener('resize',resize)
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault()
@@ -429,6 +587,35 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     else if(event.points)hud.say('+'+event.points.toLocaleString('ru-RU')+' очков')
     else if(event.lost)hud.say('Связка прервана')
     if(event.points||event.lapTime)persist()
+    if(!encounter.enabled)return
+    const state=pursuit.tick(car,cursor,elapsed-accum+fixed,fixed)
+    if(!state)return
+    if(state.roar)audio.bellow(.5,true)
+    if(state.footstep){
+      const hit=state.contact,water=hit.base===seaLevel
+      const distance=Math.hypot(hit.x-car.x,hit.z-car.z)
+      const strength=clamp(58/Math.max(1,distance),.16,1)
+      audio.footfall(.45*strength,water)
+      chase.shake=Math.max(chase.shake,(water?.09:.19)*strength)
+    }
+    if(state.warning)audio.warning()
+    if(state.landed){
+      audio.footfall(1)
+      chase.shake=1
+    }
+    if(pursuit.defeat){
+      lost=true
+      controlsState.clear()
+      audio.crash(25)
+      run.cancel()
+      defeatSummary(state,run,car.spec?.body.name??'GR Supra GT500')
+      get('defeat').hidden=false
+      get('hud').hidden=true
+      get('lastRun').disabled=!replay.available
+      chase.blocked=true
+      lens.cut()
+      persist()
+    }
   }
   // The offline film supplies a prescribed driving sequence on a fixed clock.
   // It uses the same world, vehicle, light transport, effects and post passes.
@@ -436,7 +623,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     if(director){
       const {cut,time,dt,input,inside}=director.frame({track,car,weather,scene,toyota,camera})
       if(cut){
-        particles.reset();lens.cut();lens.meterCut()
+        particles.reset();chase.reset(car,true);lens.cut();lens.meterCut()
         refresh=renderOnce=true
       }
       chase.mode=inside?3:0
@@ -446,7 +633,13 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       return
     }
     controlsState.poll()
-    const frozen=paused||photo.active||(replay.active&&replay.hold)
+    const hit=lost&&!replay.active
+    const frozen=hit||paused||photo.active||(replay.active&&replay.hold)
+    if(hit&&linger<.95){
+      linger+=prev?clamp((now-prev)*.001,0,.09):1/60
+      if(linger>=.95)audio.setPaused(true)
+      renderOnce=true
+    }
     if(frozen&&!renderOnce&&!refining)return
     if(renderOnce)lens.invalidate()
     const raw=prev?(now-prev)*.001:1/60
@@ -459,12 +652,22 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       present(state.car,p,state.input,state.tandem,state.time,dt*replay.rate,raw,frozen)
       return
     }
-    const manual=frozen?lastInput:controlsState.read()
+    const manual=frozen?lastInput:loading||preparing?{}:controlsState.read()
     if(pilot&&!frozen&&driving(manual))takeWheel()
     const input=pilot?pilot.input:manual
     if(pilot&&!frozen)input.back=manual.back
     lastInput=input
+    if(inspection){
+      if(!frozen&&(input.throttle||input.brake))showInspection(false,true)
+      else{
+        chase.update(car,dt,0,false,false,null)
+        inspection.render(camera,car,slot,!chase.elevation,dt)
+        renderOnce=refining=false
+        return
+      }
+    }
     if(!frozen && (input.throttle||input.brake))started=true
+    get('garage').hidden=started
     elapsed+=dt
     if(started){
       accum+=dt
@@ -475,12 +678,18 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
         }
         step(input)
         accum-=fixed
+        if(lost){
+          elapsed-=accum;accum=0
+          mainPose.reset()
+          if(tandem.active)otherPose.reset()
+          break
+        }
       }
     }
     const visible=mainPose.at(accum/fixed)
     if(tandem.active)otherPose.at(accum/fixed)
     const roadPoint=track.nearest(visible.x,visible.z)
-    if(!frozen)encounter.tick(roadPoint.m,elapsed,started&&(input.throttle>0||visible.speed>.1))
+    if(!frozen&&!pursuit.current)encounter.tick(roadPoint.m,elapsed,started&&(input.throttle>0||visible.speed>.1))
     present(visible,roadPoint,input,visiblePair,elapsed,dt,raw,frozen)
     if(started&&!frozen)replay.record(elapsed,visible,input,visiblePair,toyota,partner)
   }
@@ -490,18 +699,29 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     const changing=weather.change>0
     weather.update(car,dt)
     const age=director?.eventTime??encounter.at(elapsed)
-    const attack=harbour(age,elapsed,car,audio,dt)
+    const hunt=pursuit.at(elapsed)
+    const pose=hunt?pursuitPose(track,hunt):null
+    const crushed=lost&&!replay.active
+    const when=(hunt?.time??elapsed)+(crushed?linger:0)
+    const impacts=damage(hunt?pursuit.contacts:null,when)
+    const attack=harbour(age,elapsed,car,audio,dt,pose,pursuit.contacts,impacts,when)
+    spray(pursuit.contacts,impacts,when)
+    stones(pursuit.contacts,impacts,when,car)
     field.energy.set(weather.day,weather.electric)
     field.sampleBody(car,cursor)
     if(field.uniforms.useBake.value&&(!frozen||renderOnce))
       bounce.update(car,cursor,weather,tandem.active?tandem.car:null,toyota.paint.color,partner?.paint.color)
-    toyota.update(car,input,dt,!photo.active&&!replay.active&&chase.mode===3&&!input.back)
+    // Starting a drive and returning to the garage do not resize the canvas.
+    // The parked car and photo mode always use the complete body and optics.
+    detail(started&&!photo.active&&!fine)
+    toyota.rig.scale.y=crushed?.32:1
+    toyota.update(car,input,dt,!photo.active&&!replay.active&&!lost&&chase.mode===3&&!input.back,elapsed)
     if(tandem.active){
       const other=tandem.car
       partnerLight.energy.copy(field.energy)
       const otherCursor=track.nearest(other.x,other.z)
       partnerLight.sampleBody(other,otherCursor)
-      partner.update(other,tandem.input,dt)
+      partner.update(other,tandem.input,dt,false,elapsed)
       if(!replay.active){
         partnerTires.update(other,tandem.input,dt,weather,otherCursor)
         hud.pair(tandem)
@@ -515,7 +735,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     }else particles.update(car,input,dt,weather,cursor)
     if(!frozen||renderOnce)mist.update(car,particles,tandem.active?partnerTires:null,tandem.car,input,tandem.input)
     airParticles(car,elapsed,weather)
-    road.update(car,input,elapsed,tandem)
+    road.update(car,input,elapsed,tandem,hunt,slot.footprint)
     const liveCamera=tour&&!photo.active&&!replay.active&&!input.back?tour:null
     let view=photo.active?'still':replay.active?replay.cut:input.back?'rear':chase.mode
     if(photo.active){
@@ -524,17 +744,34 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
       get('studioGI').textContent=field.uniforms.useBake.value?'GI вкл':'GI выкл'
       get('studioWeather').textContent=weather.name
     }else if(replay.active){
-      replay.direct(camera,track)
+      replay.direct(camera,track,pursuit.contacts)
       chase.inside=false
-    }else chase.update(car,dt,elapsed,started,input.back,toyota.cabinPose,encounter.enabled?lookout(cursor.m):0)
+    }else if(crushed){
+      view='defeat'
+      chase.inside=false
+      defeatCamera(camera,hunt.target,track,car)
+      if(!chase.reduced){
+        camera.translateZ(-Math.min(.95,linger)*.88)
+        camera.rotateZ(.021*Math.sin(56*linger)*Math.exp(-6*linger))
+      }
+    }else{
+      if(chase.front&&chase.preview&&started)lens.cut()
+      chase.update(car,dt,elapsed,started,input.back,toyota.cabinPose,encounter.enabled&&!pose?lookout(cursor.m):0)
+      if(input.back&&pose)rearPursuit(camera,car,pose,track)
+    }
     if(liveCamera){
       // Keep chase tracking the actual direction of travel underneath the
       // live edit, ready for steering input even in the middle of a drift.
       view=liveCamera.place(camera,car,cursor,dt,fine)
     }
+    if(director&&director.scripted!==false&&!chase.inside)director.place(camera,car,track)
+    if(pose&&avoidFeet(camera,car,pose,hunt,view)){
+      if(chase.inside)toyota.showExterior(car,elapsed)
+      chase.inside=false
+      view='defeat'
+    }
     if(view!==previousView)lens.cut()
     previousView=view
-    if(director&&director.scripted!==false&&!chase.inside)director.place(camera,car,track)
     get('meter').hidden=chase.inside
     const train=animateTrain(elapsed)
     observation.spin(elapsed)
@@ -543,7 +780,7 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     const listener=replay.active||liveCamera?{position:camera.position,
       heading:Math.atan2(camera.position.x-car.x,camera.position.z-car.z),
       fixed:liveCamera?liveCamera.fixed:replay.shot===1,rate:liveCamera?1:replay.rate}:null
-    audio.update(car,input,dt,weather,chase.inside,train,tandem,listener)
+    if(!crushed)audio.update(car,input,dt,weather,chase.inside,train,tandem,listener)
     illuminate(car,elapsed,pairChanged||(tandem.active&&tandem.car.speed>.08))
     pairChanged=false
     cull(car,photo.active?1:quality||(fine?0:2))
@@ -564,13 +801,14 @@ export async function start(error,makeRenderer=opts=>new T.WebGLRenderer(opts),d
     poses.cockpit=chase.inside
     poses.still=still
     poses.train=train
-    poses.encounter=age
+    poses.encounter=hunt?.time??age
     poses.otherCar=tandem.active?tandem.car:null
     poses.partner=tandem.active?partner.cabinPose:null
     refining=lens.render(scene,camera,elapsed,still?0:clamp((car.speed-25)/46,0,1),still||replay.active?0:chase.nitro,car,dt,
       poses,photo.active?photo:null,liveCamera||director)
+    hunter(hunt,pose,car,!crushed&&!paused&&!photo.active&&!replay.active&&!clean,input.back)
     stats.end(frozen?0:raw,canvas)
-    if(!clean&&!photo.active&&!replay.active)hud.update(car,run,started,tandem)
+    if(!clean&&!photo.active&&!replay.active&&!lost)hud.update(car,run,started,tandem)
     frame++
     // Dynamic resolution changes only after sustained pressure, never a single stall.
     if(!quality && !director?.fullSize && frame>16 && dt){

@@ -1,4 +1,4 @@
-import {body} from './gt500.js'
+import {body as gtBody} from './gt500.js'
 import { CatmullRomCurve3, Vector3 } from 'three'
 
 // Keep survey distances stable for the baked lighting, track furniture and AI.
@@ -69,6 +69,7 @@ export class Circuit {
   }
 
   contain(car, p) {
+    const body=car.spec?.body??gtBody
     const a = car.heading-p.heading
     const limit=HALF_WIDTH - (Math.abs(Math.cos(a))*body.halfWidth+Math.abs(Math.sin(a))*body.halfLength+.17)
     if(p.distance<=limit)return 0

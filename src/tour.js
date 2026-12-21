@@ -1,4 +1,6 @@
 import {MathUtils,Vector2,Vector3} from 'three'
+import {wheelLocation} from './observatory.js'
+import {towerLocation} from './broadcast.js'
 import {confineCamera} from './camera.js'
 import {angleDiff,clamp,GRID} from './track.js'
 
@@ -43,8 +45,15 @@ const moves=[
 ]
 
 const {lerp,smoothstep,degToRad,radToDeg}=MathUtils
+// These entrances stay on the normal simulation clock and use the live
+// driver. The landmark stays in frame until the next regular tour cut.
+export const vistas=new Map([
+  ['wheel',{origin:514,end:732,sky:1,point:wheelLocation,height:wheelLocation.y+wheelLocation.radius}],
+  ['tower',{origin:GRID,end:411,sky:0,point:towerLocation,height:towerLocation.top}]
+])
 export class TourCamera{
-  constructor(track){
+  constructor(track,entry){
+    this.entry=entry
     this.track=track
     this.glass=new Vector2()
     this.aim=new Vector3()
@@ -52,6 +61,33 @@ export class TourCamera{
   }
   place(camera,car,point,dt,fine){
     const {track,aim}=this,m=point.m,eye=camera.position
+    if(this.entry&&m>=this.entry.origin-.3&&m<this.entry.end){
+      const {point:target,height,origin,end}=this.entry
+      const stage=smoothstep(m,origin,end)
+      const wheel=target===wheelLocation
+      const narrow=clamp(1.61/camera.aspect,1,4.72)
+      const range=(wheel?6.19-.59*stage:5.16-.35*stage)*Math.min(1.51,Math.sqrt(narrow))
+      const yaw=Math.atan2(car.x-target.x,car.z-target.z)+
+        (wheel?.285-.128*stage:-.32+.183*stage)/narrow
+      eye.set(car.x+range*Math.sin(yaw),.91+.118*stage,car.z+range*Math.cos(yaw))
+      confineCamera(track,eye,car)
+      // Solve for the whole wheel (or tip of the mast) and the tyre contact
+      // patch nearest the lens. Do this before computing a new focal length.
+      const far=Math.hypot(target.x-eye.x,target.z-eye.z)
+      const near=Math.hypot(car.x-eye.x,car.z-eye.z)
+      const top=Math.atan2(height-eye.y,far-(wheel?12:0))+.037
+      const bottom=-Math.atan2(eye.y+.064,Math.max(1,near-2.68))-.043
+      const half=(top-bottom)*.5
+      const horizontal=(wheel?.404:.453)/camera.aspect
+      const lens=Math.max(Math.tan(half),horizontal,3.26/(camera.aspect*Math.max(1.,near-1.61)))
+      const pitch=(top+bottom)*.5
+      aim.set(car.x,eye.y+Math.tan(pitch)*near,car.z)
+      camera.lookAt(aim)
+      camera.near=.29;camera.fov=radToDeg(2*Math.atan(lens));camera.updateProjectionMatrix()
+      this.fixed=false;this.bokeh=null
+      this.shutter=dt>0?Math.min(.38,.006/dt):0
+      return wheel?'pier-wheel':'broadcast-tower'
+    }
     const index=moves.findLastIndex(move=>m>=move.at)
     const move=moves[index]
     const next=moves[index+1]?.at??track.length

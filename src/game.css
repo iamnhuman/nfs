@@ -121,3 +121,99 @@ dd{margin:0}
 .filmstrip{display:flex;gap:12px;align-items:center;width:100%;box-sizing:border-box;margin-bottom:3px}
 #timeline{flex:1;min-width:72px;accent-color:var(--hot);touch-action:none;cursor:pointer}
 @media(max-width:570px){#playback button,.filmstrip{font-size:12px;padding:10px 8px}#playClip{min-width:91px}#clipAngle{min-width:auto}}
+
+/* Live view of the pursuing rig. The glass itself is drawn on the game
+   canvas. Keep all captions on the safe side of the mirror's inner bevel. */
+#pursuit{position:absolute;top:calc(2.6vh + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(31vw,38vh,374px);text-align:center;font-variant-numeric:tabular-nums}
+#hunterFeed{aspect-ratio:3.42;border-radius:4% / 13%;box-shadow:0 0 0 3px #0b111bd4,0 0 0 4px #ffffff4a,0 8px 24px #0005,inset 0 0 18px #05091d5e;display:flex;align-items:flex-end;justify-content:space-between;padding:2.1% 4%;font-weight:700;font-size:clamp(10px,1.05vw,14px);text-shadow:0 1px 4px black}
+#hunterFeed span{white-space:pre}
+#dodge{position:relative;font-weight:760;display:inline-flex;gap:1em;align-items:center;justify-content:center;white-space:nowrap;margin-top:9px;padding:.37em .9em;font-size:clamp(12px,1.5vw,19px);background:linear-gradient(110deg,transparent,#101823dd 12% 88%,transparent);text-shadow:0 1px 4px #0008}
+#dodge.clear{color:#8af6ff}
+#dodge.incoming{background:#ca391b;color:white;border-radius:3px;box-shadow:0 2px 16px #0003}
+#countdown{min-width:2.65em}
+#impactGauge{position:absolute;bottom:0;left:0;width:100%;height:3px;background:#ffdc91;transform-origin:left}
+#dodge:not(.incoming) i{display:none}
+#hud:has(#pursuit:not([hidden])) #combo{top:27.5%}
+#hud:has(#pursuit:not([hidden])) #notice{top:36%}
+#defeat{position:fixed;inset:0;display:flex;align-items:center;overflow:auto;background:linear-gradient(90deg,#080d17f7,#080d17ac 32%,transparent 74%),linear-gradient(transparent 60%,#0b101968);padding:5vh 7vw}
+.result{margin-block:auto;width:min(390px,100%);text-shadow:0 2px 12px #0003}
+.result h1{font-size:clamp(29px,6.1vw,57px);font-style:italic;line-height:1.05;letter-spacing:-.045em;margin:.62em 0 .16em}
+.result strong{font-weight:550;font-size:clamp(14px,1.63vw,19px)}
+.lossStats{display:flex;gap:clamp(16px,3vw,37px);padding:clamp(15px,4.5vh,45px) 0;color:#e6ebf4;font-size:clamp(11px,1.26vw,14px)}
+.lossStats b{display:block;font:italic 700 clamp(21px,3.3vw,33px)/1.22 "Barlow Condensed",sans-serif;color:white}
+.result button{display:flex;justify-content:space-between;align-items:center;width:min(100%,310px);background:#222c39e8;font-weight:750;font-size:16px;padding:14px 18px;margin:6px 0}
+.result button:hover{filter:brightness(1.22)}
+#again{color:#0a1018;background:var(--hot)}
+.result kbd{font:italic 800 14px Barlow,Arial;background:none;border:0;box-shadow:none}
+@media(max-width:720px) and (min-height:541px){
+ #pursuit{width:min(47vw,240px);top:calc(69px + env(safe-area-inset-top));left:auto;right:var(--pad);transform:none}
+ #dodge{max-width:100%;gap:.5em;margin-top:7px}
+ #combo{font-size:16px}
+ #defeat{justify-content:center;align-items:flex-end;background:linear-gradient(0deg,#07111dfa 14%,#07111dba 41%,transparent 91%)}
+ .result{margin:0 0 env(safe-area-inset-bottom)}.result button{width:100%}
+}
+@media(max-height:540px){
+ #pursuit{width:min(35vw,45vh)}
+ #dodge{margin-top:5px;padding:.31em .58em}
+ #hunterFeed{font-size:10px}
+ #hud:has(#pursuit:not([hidden])) #combo{top:31%}
+ #hud:has(#pursuit:not([hidden])) #notice{top:43%}
+ .result button{padding:9px 13px}
+}
+@media(max-width:540px) and (max-height:540px){
+ #hunterFeed{visibility:hidden;position:absolute;top:-500px}
+ #pursuit{top:53px}
+}
+
+#garage{position:absolute;top:calc(var(--pad)*.76 + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(423px,46vw);pointer-events:auto}
+.models{display:flex;align-items:stretch;gap:2px;position:relative;background:#060a1196;transform:skew(-10deg);box-shadow:0 6px 22px #03081333;backdrop-filter:blur(12px)}
+.models button,#pit .models button{border:0;flex:1 0 0;display:block;font:italic 700 clamp(17px,1.73vw,23px)/1 'Barlow Condensed',Arial,sans-serif;letter-spacing:.003em;position:relative;height:47px;padding:0 .21em;margin:0;white-space:nowrap;text-align:center;color:#f7f9ff;background:#121d2a92;transition:background .17s ease,box-shadow .17s ease}
+.models i{color:#cfd7df}
+.models button:hover,#pit .models button:hover{background:#33465ad4}
+.models button.selected,#pit .models button.selected{color:white;background:linear-gradient(118deg,#d04422,#ee512b 52%,#f86334);box-shadow:inset 0 -3px #ffba87}
+.models .selected i{color:#fff}
+.models button:disabled{cursor:wait}
+.powertrain,.pickTitle{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.powertrain{padding:6px 7px;font-size:12px;color:#eaf2fe;font-weight:700;text-shadow:0 2px 4px #000,0 0 11px #080e1b}
+#engineName{font:italic 800 clamp(12px,1.25vw,15px)/1.2 Barlow,Arial,sans-serif;letter-spacing:.018em}
+#pit{padding:12px 17px 11px;margin:2px 0;background:#19202bbd}
+#pit small{display:block;line-height:1.23}
+#pit .models{margin:9px 4px 10px}
+#pit .models button{font-size:19px;height:39px;flex-basis:0}
+.pickTitle{font-weight:650}
+#selection{font-size:13px;font-weight:600;color:#dce9f5}
+@media(max-width:860px){
+ #garage{width:min(382px,45vw)}.cycle{display:none}.powertrain{justify-content:center}
+ .models button{font-size:17px;height:41px}
+}
+@media(max-width:720px) and (min-height:541px){
+ #garage{top:calc(142px + env(safe-area-inset-top));width:min(382px,88vw)}
+ #garage .models button{font-size:clamp(15px,4.45vw,20px)}
+ #hud:has(#garage:not([hidden])) #notice{top:33%}
+}
+@media(pointer:coarse){.cycle{display:none}.powertrain{justify-content:center}}
+@media(max-height:540px){
+ #garage{top:calc(12px + env(safe-area-inset-top));width:min(41vw,375px)}
+ .models button{height:37px;font-size:clamp(13px,2.24vw,18px)}
+ #hud:has(#garage:not([hidden])) #notice{top:28%}
+}
+@media(max-width:629px) and (max-height:540px){
+ #garage{width:min(337px,64vw);top:calc(58px + env(safe-area-inset-top))}
+ #hud:has(#garage:not([hidden])) #run .stat,#hud:has(#garage:not([hidden])) #run .scoreline{display:none}
+}
+#inspect{font-weight:700;font-size:13px;line-height:1;white-space:nowrap;color:#fff;background:#101725ad;border:1px solid #ffffff62;padding:7px 12px;transform:skew(-9deg);backdrop-filter:blur(8px)}
+#inspect:hover,#inspect:focus-visible{background:#344556}
+#inspect[aria-pressed=true]{background:#15212de0;border-color:#fff9}
+#inspect:disabled{cursor:wait;opacity:.68}
+#orbitKeys,#hud.inspecting :is(#map,#run,#meter,#keys,#combo,#telemetry){display:none}
+#hud.inspecting #garage{top:calc(var(--pad)*.76 + env(safe-area-inset-top))}
+#hud.inspecting .powertrain{align-items:center}
+#hud.inspecting #orbitKeys{display:flex;position:absolute;bottom:var(--pad);left:50%;transform:translateX(-50%);align-items:center;gap:1.25rem;white-space:nowrap;font-size:13px;font-weight:600;line-height:1.1;color:#fff;background:#09141fb5;backdrop-filter:blur(8px);padding:9px 16px;border-radius:3px;text-shadow:none}
+@media(pointer:fine) and (min-width:861px) and (min-height:541px){#inspect:after{content:" · O";color:#c8d5e2}}
+@media(max-height:540px),(max-width:950px){.powertrain .cycle{display:none}}
+@media(max-width:720px){
+ #hud.inspecting #garage{top:calc(63px + env(safe-area-inset-top))}
+ #orbitKeys span:nth-child(2),#orbitKeys span:nth-child(3){display:none}
+}
+@media(max-height:540px) and (max-width:860px){#engineName{font-size:11px}#inspect{font-size:12px;padding:6px 9px}}
+@media(pointer:coarse){#hud.inspecting #orbitKeys,#hud.inspecting #touch div:not(:last-child),#hud.inspecting #touch [data-key=KeyS]{display:none}#hud.inspecting #touch{justify-content:flex-end}}

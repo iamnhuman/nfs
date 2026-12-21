@@ -6,7 +6,7 @@ import {confineCamera} from './camera.js'
 const duration=12, capacity=4096
 const continuous=['x','z','heading','vx','vz','speed','rpm','yawRate','slip','drift','accel',
   'lateralAccel','steerAngle','wheelSpin','boost','jet','overrun','pulse','frontRotation','rearRotation','pitch','roll']
-const discrete=['gear','boosting']
+const discrete=['gear','boosting','spec']
 const pedals=['throttle','brake','steer','handbrake','boost']
 const rates=[.5,.25,1]
 const views=['Смена планов','У трассы','Проводка','Перед машиной']
@@ -102,7 +102,7 @@ export class Replay{
   angle(){this.mode=(this.mode+1)%views.length}
   changeSpeed(){this.speed=(this.speed+1)%rates.length}
 
-  direct(camera,track){
+  direct(camera,track,contacts){
     const car=this.current.car,eye=camera.position
     const offset=this.clock-this.begin
     const cut=Math.min(3,Math.floor(offset/3))
@@ -111,10 +111,13 @@ export class Replay{
     if(this.shot===1){
       // Place a tripod on the opposite shoulder from the upcoming apex.
       // Fix it in space for the entire cut. Only the pan and zoom follow.
-      const at=this.begin+3*cut+1.64
-      const subject=this.sample(at,this.ahead).car
+      const start=this.begin+3*cut
+      const subject=this.sample(start+1.64,this.ahead).car
       const p=track.nearest(subject.x,subject.z)
-      const side=p.lateral>.16?-1:p.lateral<-.16?1:cut%2?1:-1
+      // Choose the clear shoulder for the entire shot, including seeks
+      // before the stomp. Changing sides at touchdown would flash a cut.
+      const strike=contacts?.find(hit=>hit.stomp&&hit.time>=start-.48&&hit.time<start+3.12)
+      const side=strike?-strike.side:p.lateral>.16?-1:p.lateral<-.16?1:cut%2?1:-1
       const pos=track.at(p.m,side*9.19)
       eye.set(pos.x,cut%2?1.68:.81,pos.z)
       const near=Math.hypot(car.x-pos.x,car.z-pos.z)

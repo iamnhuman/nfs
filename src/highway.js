@@ -19,14 +19,24 @@ const light = (color,strength)=>new T.MeshBasicMaterial({color:new T.Color(color
 function parts(scene,bake) {
   const box=new T.BoxGeometry(), rod=new T.CylinderGeometry(.5,.5,1,8)
   const lens=new T.PlaneGeometry(1,1)
-  const batches = new Map()
+  const batches = new Map(),units=[]
+  // Each assembly retains its own pivot across all the draw batches. A
+  // destroyed standard takes the diffuser, fasteners and sign face with it.
+  let unit
+  function mount(kind,point,heading,side){
+    if(bake)return
+    unit=kind?{kind,x:point.x,z:point.z,heading,side,pieces:[]}:null
+    if(unit)units.push(unit)
+  }
   function put(shape,mat,pos,scale,rot,shadow) {
     const key=shape.id+'-'+mat.id+'-'+shadow
     if(!batches.has(key)) batches.set(key,{shape,mat,shadow,matrices:[]})
-    batches.get(key).matrices.push(new T.Matrix4().compose(pos,rot,scale))
+    const matrix=new T.Matrix4().compose(pos,rot,scale)
+    if(unit)matrix.mount=unit
+    batches.get(key).matrices.push(matrix)
   }
   return {
-    put,box:(mat,p,w,h,d,angle=0,cast=false)=>put(box,mat,p,V(w,h,d),yaw(angle),cast),
+    mount,units,put,box:(mat,p,w,h,d,angle=0,cast=false)=>put(box,mat,p,V(w,h,d),yaw(angle),cast),
     beam:(mat,a,b,r,cast=false,depth=0)=>{
       const dir=b.clone().sub(a)
       const size=V(r,dir.length(),depth||r)
@@ -40,7 +50,13 @@ function parts(scene,bake) {
         const lit=!bake&&shape===box&&mat.isMeshBasicMaterial
         const m=new T.InstancedMesh(lit?lens:shape,lit?opticalLens(mat.clone()):mat,matrices.length)
         if(lit)m.renderOrder=-4
-        matrices.forEach((matrix,i)=>m.setMatrixAt(i,matrix))
+        matrices.forEach((matrix,i)=>{
+          m.setMatrixAt(i,matrix)
+          if(matrix.mount){
+            matrix.mount.pieces.push({mesh:m,index:i,rest:matrix,lit})
+            delete matrix.mount
+          }
+        })
         m.castShadow=shadow
         m.receiveShadow=!mat.isMeshBasicMaterial
         scene.add(m)
@@ -89,16 +105,19 @@ function barriers(scene,track,maps) {
   mat.userData.lightChart='barrier'
   medianWear(mat,maps.bridge,track.length,Math.ceil(track.length/3.7))
   const mesh=new T.Mesh(geo,mat)
+  mesh.userData.parapet=section.length
   mesh.castShadow=mesh.receiveShadow=true
   scene.add(mesh)
 }
 
 export function buildHighway(scene,track,maps,{bake=false}={}){
   const partsList=parts(scene,bake)
-  const {put,box,beam,commit}=partsList
-  const steel=metal(0x798686,.55,.48),dark=metal(0x343b3f,.68,.35)
+  const {put,box,beam,commit,mount}=partsList
+  // Dull zinc and rubber boots retain detail in a low sun. Broad lobes
+  // avoid a row of white flashes as the uprights cross the chase camera.
+  const steel=metal(0x515b5c,.68,.36),dark=metal(0x252a2d,.71,.27)
   const rust=patina(metal(0xb6482a,.62,.37),maps.bridge,2)
-  const cement=patina(metal(0xb0aca3,.81,.03),maps.bridge,0),cable=metal(0x868b8d,.67,.22)
+  const cement=patina(metal(0xb0aca3,.81,.03),maps.bridge,0),cable=metal(0x606564,.67,.33)
   const warm=light(0xffbe74,9),cold=light(0x9de3ff,6),red=light(0xff2913,5)
   const amber=light(0xff740e,2.7)
   steel.name='Galvanised highway fittings';dark.name='Carbon steel and rubber'
@@ -111,9 +130,11 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
     const side=Math.sign(angleDiff(track.at(turn+19).heading,track.at(turn-18).heading))
     for(let i=0;i<3;i++){
       const p=track.at(turn-50*(i+1),side*(W+.295))
+      mount('panel',p,p.heading,side)
       signs.distance(at(p,1.73),p.heading-side*.18,i)
     }
   }
+  mount()
   const timing=printed(1536,162,(c,w,h)=>{
     c.fillStyle='#11171e';c.fillRect(0,0,w,h)
     c.fillStyle='#eee';c.textAlign='center';c.font='italic 900 112px Arial'
@@ -177,6 +198,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
       const p=track.at(m)
       const turn=angleDiff(track.at(m+14).heading,track.at(m-14).heading)*side
       const danger=turn>.34
+      mount('rail',edge(m,0),p.heading,side)
       box(steel,edge(m,.95),.113,.49,.11,p.heading)
       beam(steel,edge(m,1.13),edge(next,1.13),.101)
       box(dark,edge(m,.37,.11),.046,.77,.033,p.heading)
@@ -197,6 +219,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
       if(d<85||d>track.length-22) continue
       const p=track.at(d)
       const pos=(h,x,f=0)=>at(p,h,side*x,f)
+      mount('lamp',pos(0,10.91),p.heading,side)
       box(dark,pos(1.32,10.91),.32,1.29,.32,p.heading)
       box(steel,pos(.83,10.91),.446,.087,.579,p.heading)
       box(steel,pos(1.28,10.74),.034,.55,.238,p.heading)
@@ -215,6 +238,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
       box(rust,pos(1.77,10.912),.203,.42,.199,p.heading)
     }
   }
+  mount()
   for(let m=0;m<track.length;m+=6){
     const p=track.at(m+3)
     box(dark,at(p,-1.11),22.1,2.09,9.25,p.heading)
@@ -229,6 +253,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
     const p=track.at(m),h=p.heading
     const loc=(x,y,z=0)=>at(p,y,x,z)
     for(const s of [-1,1]){
+      mount('truss',loc(s*11.11,0),h,s)
       beam(steel,loc(s*11.11,-.1),loc(s*11.11,9),.39,true)
       for(const y of [6.1,8.8])beam(steel,loc(s*11.11,y),loc(0,y),.27,true)
       for(let k=0;k<7;k++)beam(steel,loc(k*1.58*s,k%2?8.8:6.1),loc((k+1)*1.58*s,k%2?6.1:8.8),.098)
@@ -243,6 +268,7 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
     }
   })
 
+  mount()
   // Twin diamond-shaped cable-stayed pylons.
   for(const [id,z] of [37,-70].entries()){
     hardware.portal(z,id)
@@ -306,4 +332,5 @@ export function buildHighway(scene,track,maps,{bake=false}={}){
     }
   }
   commit()
+  return partsList.units
 }

@@ -144,3 +144,32 @@ test('tug course, heading and prop wash can be reconstructed at a replay time an
   assert.ok(min>HALF_WIDTH+30)
   assert.deepEqual(then,tug.trail)
 })
+
+test('each bank of amber turn lenses keeps its area and points into the corner',()=>{
+  const signs=boards().filter(m=>m.material.name.startsWith('Bend /'))
+  assert.equal(signs.length,2)
+  for(const {material} of signs){
+    const {map}=material
+    const ctx=map.image.getContext('2d')
+    const pixels=ctx.getImageData(0,0,map.image.width,map.image.height).data
+    assert.equal(map.colorSpace,T.SRGBColorSpace)
+    assert.equal(map.minFilter,T.LinearMipmapLinearFilter)
+    assert.ok(map.generateMipmaps&&map.anisotropy>=4)
+    const direction=Number(material.name.split(' / ')[1])
+    for(let k=0;k<2;k++){
+      const row=[]
+      for(let j=0;j<24;j++){
+        const y=72+j*16,lit=[]
+        for(let i=0;i<24;i++){
+          const x=72+(i+k*24)*16
+          const idx=(y*map.image.width+x)*4
+          if(pixels[idx]>160&&pixels[idx]>pixels[idx+2])lit.push(x)
+        }
+        assert.equal(lit.length,8)
+        row.push(lit.reduce((s,x)=>s+x,0)/lit.length)
+      }
+      assert.ok((row[12]-row[0])*direction>157)
+      assert.equal(row[0],row[23])
+    }
+  }
+})

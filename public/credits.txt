@@ -3,7 +3,41 @@ BAYSIDE GT
 Toyota GR Supra GT500 • сезон 2026
 Для игры созданы собственные кузов, оптика, гоночный салон, колёса и ливрея № 26.
 Исходные параметрические поверхности и графика находятся в tools/supra/.
-Спецификация автомобиля и фотографии производителя
+
+Дорожные GR Supra A90 и Supra Mk4 A80
+Для Bayside GT из проекта с машинами на орбите взяты два исходных GLB.
+Длина каждой машины задаёт единый масштаб модели по всем трём осям.
+Для игры подготовлены материалы, оптика, маркировка, подвеска, колёса,
+днище, освещение и сетки для отражений. На A90 установлены красные
+корпуса зеркал и передний сплиттер. У Mk4 заменены антикрыло и детали
+переднего бампера. Характеристики дрифта игровые.
+
+Toyota Supra mk4
+Author: Black Snow (https://sketchfab.com/BlackSnow02)
+Source: https://sketchfab.com/3d-models/toyota-supra-mk4-8bebdee25b774067929bb33e648533ac
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+GLB mirror: https://media.githubusercontent.com/media/maxta85/test-game/HEAD/assets/cars/supra_mk4.glb
+
+Toyota GR Supra A90
+Model Information:
+* title:	Toyota Supra MK5 A90
+* source:	https://sketchfab.com/3d-models/toyota-supra-mk5-a90-30528ef37af844919074498f979b9515
+* author:	pryanex (https://sketchfab.com/pryanex)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Toyota Supra MK5 A90" (https://sketchfab.com/3d-models/toyota-supra-mk5-a90-30528ef37af844919074498f979b9515) by pryanex (https://sketchfab.com/pryanex) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+Справочные размеры и фотографии Toyota
+https://pressroom.toyota.com/take-one-last-lap-in-the-toyota-gr-supra-mkv-final-edition/
+https://toyotagazooracing.com/pressrelease/2024/1128-01/
+https://www.toyota-global.com/company/history_of_toyota/75years/vehicle_lineage/car/id60006850/
+
+Спецификация гоночной машины и фотографии производителя
 https://toyotagazooracing.com/jp/supergt/cars/2026/
 Версия для игры представляет собой авторскую интерпретацию.
 Toyota, GR и Supra принадлежат их правообладателям.
@@ -32,6 +66,11 @@ Godzilla © Toho Co., Ltd. Неофициальный фан-проект.
 
 Карты материалов и панорама Poly Haven, CC0
 https://polyhaven.com/license
+
+Осмотр дорожных и гоночной машин
+Mall Parking Lot — https://polyhaven.com/a/mall_parking_lot
+White Bricks — https://polyhaven.com/a/white_bricks
+Concrete Floor 02 — https://polyhaven.com/a/concrete_floor_02
 
 Belfast Sunset (Pure Sky) — Dimitrios Savva, Greg Zaal, Jarod Guest
 https://polyhaven.com/a/belfast_sunset_puresky

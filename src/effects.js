@@ -4,7 +4,7 @@ import {
   PlaneGeometry, RedFormat, ShaderMaterial, DynamicDrawUsage, Vector3,
 } from 'three'
 
-import {axle,stopLamp} from './rolling.js'
+import {axle as gtAxle,stopLamp} from './rolling.js'
 import {TireFlow,heatContact} from './plume.js'
 import {seeded} from './structure.js'
 
@@ -298,6 +298,7 @@ export class TireEffects {
 
   update(car, input, dt, weather,road) {
     if(dt<=0)return
+    const axle=car.spec?.axle??gtAxle
     this.clock.value += dt
     if(weather){
       const daylight=weather.day*(1-.71*weather.shelter)
@@ -312,7 +313,7 @@ export class TireEffects {
     const rolling = saturate((car.speed - 3) / 24)
     const wet = rolling * (weather ? (weather.wetness + .47*weather.rain) * (1-.58*weather.shelter) : 1)
     const skid = Math.max(car.drift, (input.handbrake || 0) * rolling * 0.74)
-    const width = 0.098 + 0.046 * skid
+    const width = (0.098 + 0.046 * skid)*axle.rearWidth/gtAxle.rearWidth
     const nx = width * Math.cos(travel), nz = -width * Math.sin(travel)
     const tail=.28+.72*stopLamp(car,input)
     const step = Math.min(dt, 0.092)

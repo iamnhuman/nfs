@@ -1,7 +1,8 @@
 import {DefaultLoadingManager} from 'three'
+import {unzlibSync} from 'three/addons/libs/fflate.module.js'
 
 // file:// pages cannot fetch neighbouring models reliably. The standalone
-// edition carries their original bytes in inert script tags. Make same-page
+// edition carries losslessly packed bytes in inert script tags. Make same-page
 // blob URLs on demand and let the usual Three.js loaders decode the assets.
 export function mountAssets(root=document,manager=DefaultLoadingManager){
   const nodes=root.querySelectorAll('script[data-bayside-asset]')
@@ -14,11 +15,11 @@ export function mountAssets(root=document,manager=DefaultLoadingManager){
     manager.setURLModifier(url=>{
       if(!url.startsWith('/assets/'))return url
       const resource=new URL(url.slice(1),path)
-      if(vehicleVersion&&/^\/assets\/supra(?:\.glb|-(?:lod|light)\.bin)$/.test(url))resource.searchParams.set('v',vehicleVersion)
+      if(vehicleVersion&&/^\/assets\/(?:supra|a90|a80)(?:\.glb|-(?:lod|light)\.bin)$/.test(url))resource.searchParams.set('v',vehicleVersion)
       if(lightVersion&&/^\/assets\/(irradiance|air|city-light|minus|yard-light|collapse)\.bin$/.test(url))resource.searchParams.set('v',lightVersion)
       return resource.href
     })
-    return ()=>manager.setURLModifier(undefined)
+    return keepPending=>{if(!keepPending)manager.setURLModifier(undefined)}
   }
   if(!nodes.length)return
   const sources=new Map(),cache=new Map()
@@ -30,16 +31,17 @@ export function mountAssets(root=document,manager=DefaultLoadingManager){
     const source=sources.get(url)
     if(!source)return url // e.g. a texture embedded in a glTF buffer
     const encoded=source.textContent
-    const bytes=typeof Uint8Array.fromBase64==='function'?Uint8Array.fromBase64(encoded):decode(encoded)
+    const stored=typeof Uint8Array.fromBase64==='function'?Uint8Array.fromBase64(encoded):decode(encoded)
+    const bytes=source.dataset.codec==='zlib'?unzlibSync(stored):stored
     const objectURL=URL.createObjectURL(new Blob([bytes],{type:source.type}))
     cache.set(url,objectURL)
     sources.delete(url)
     source.remove()
     return objectURL
   })
-  return ()=>{
+  return keepPending=>{
     for(const url of cache.values())URL.revokeObjectURL(url)
-    manager.setURLModifier(undefined)
+    if(!keepPending||!sources.size)manager.setURLModifier(undefined)
     cache.clear()
   }
 }

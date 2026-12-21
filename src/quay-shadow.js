@@ -106,9 +106,12 @@ export function harbourSun(model,casters,compact){
   const cache=new T.WebGLRenderTarget(size,size,{depthTexture})
   const camera=new T.OrthographicCamera(-span/2,span/2,span/2,-span/2,2,392)
   const target=new T.Vector3(-89,43,-352)
-  camera.position.copy(target).addScaledVector(sun,194)
-  camera.lookAt(target)
-  camera.updateMatrixWorld()
+  function aim(){
+    camera.position.copy(target).addScaledVector(sun,194)
+    camera.lookAt(target)
+    camera.updateMatrixWorld()
+  }
+  aim()
   const world=new T.Scene()
   const cast=new T.SkinnedMesh(model.geometry,towerDepth(null))
   cast.frustumCulled=false
@@ -126,10 +129,13 @@ export function harbourSun(model,casters,compact){
   u.castMap.value=depthTexture
   u.resolution.value=size
   let last=NaN
-  return function update(renderer,exposed,enabled){
+  return function update(renderer,exposed,enabled,run=null){
     u.castReady.value=exposed
     const time=enabled?u.tide.value:-Infinity
     if(!exposed||time===last)return
+    target.set(run?.x??-89,43,run?.z??-352)
+    aim()
+    u.castVP.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     cast.visible=enabled
     const save=renderer.getRenderTarget(),active=renderer.shadowMap.enabled
     try{

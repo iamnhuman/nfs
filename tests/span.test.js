@@ -229,3 +229,47 @@ test('all ivy, grass, branches and pier planters stay clear of the drivable surf
   t.diagnostic(triangles+' curved leaf triangles / '+checked+' points / nearest '+closest.toFixed(3)+' m')
   assert.ok(triangles>10000&&closest>HALF_WIDTH+.03)
 })
+
+test('panoramic cabins clear the hoop and platform throughout a revolution, clock and lights seek in replay',()=>{
+  const state={index:1,uniform:{value:new T.Vector4(1,1,1,0)}}
+  const scene=new T.Scene()
+  const {spin,base,wheel,cabins}=addObservatory(scene,maps,state)
+  const {radius,count,cycle}=wheelLocation
+  const g=cabins.geometry
+  const pos=g.attributes.position,n=g.attributes.normal
+  assert.equal(g.attributes.pod.count,count)
+  let smallest=Infinity,outerZ=0
+  for(let i=0;i<pos.count;i++){
+    smallest=Math.min(smallest,radius-Math.hypot(pos.getX(i),pos.getY(i)))
+    outerZ=Math.max(outerZ,Math.abs(pos.getZ(i)))
+    if(g.attributes.region.getX(i)===2)assert.ok(pos.getX(i)*n.getX(i)+pos.getZ(i)*n.getZ(i)>1)
+  }
+  g.computeBoundingBox()
+  const span=g.boundingBox.getSize(new T.Vector3())
+  assert.ok(smallest>32.21+.137)
+  assert.ok(outerZ<1.91-.215)
+  assert.ok(g.boundingBox.min.y-radius> -39.49+.23)
+  assert.ok(Math.hypot(span.x,span.y)<2*radius*Math.sin(Math.PI/count))
+  const led=wheel.getObjectByName('Harbour wheel / sealed radial lights')
+  assert.ok(led.material.transparent&&!led.material.depthWrite&&led.count>count*40)
+  assert.equal(led.geometry.attributes.wiring.count,led.count)
+  const uniforms={}
+  led.material.onBeforeCompile({uniforms,vertexShader:'',fragmentShader:''})
+  const display=base.getObjectByName('Harbour time')
+  const texture=display.material.map
+  const read=()=>texture.image.getContext('2d').getImageData(0,0,960,348).data
+  spin(17)
+  const canvas=read(),phase=uniforms.pierTime.value.clone(),rev=texture.version
+  spin(17)
+  assert.equal(texture.version,rev)
+  spin(80)
+  assert.equal(texture.version,rev+1)
+  assert.ok(!Buffer.from(canvas).equals(Buffer.from(read())))
+  spin(cycle+.2)
+  spin(17)
+  assert.ok(Buffer.from(canvas).equals(Buffer.from(read())))
+  assert.ok(uniforms.pierTime.value.equals(phase))
+  state.index=0
+  spin(17)
+  assert.ok(!Buffer.from(canvas).equals(Buffer.from(read())))
+})

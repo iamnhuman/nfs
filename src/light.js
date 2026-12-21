@@ -48,6 +48,7 @@ export function lightWorld(scene,hdr,small,weather=new Conditions()){
       varying vec3 ray;
       void main(){ gl_FragColor=vec4(sky(normalize(ray)),1.); }`
   }))
+  sky.name='Harbour sky'
   sky.frustumCulled=false;sky.renderOrder=-10
   scene.add(sky)
   const tide=createTide(scene,uniforms,sampleSky,small)

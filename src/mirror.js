@@ -1,8 +1,9 @@
 import * as T from 'three'
-import {body,cockpitFrame} from './gt500.js'
+import {gt500} from './vehicles.js'
 
 // Match the sloped, rounded housing in the Supra's roll cage.
-export function rearMirror(toyota,probe,small,type){
+export function rearMirror(toyota,probe,small,type,spec=gt500){
+  const {body,cockpitFrame}=spec
   const h=small?68:128
   const target=new T.WebGLRenderTarget(Math.round(h*3.53),h,{type})
   const glass=new T.Mesh(new T.PlaneGeometry(.182,.0505),new T.ShaderMaterial({
@@ -26,7 +27,7 @@ export function rearMirror(toyota,probe,small,type){
       }`
   }))
   glass.position.fromArray(cockpitFrame.mirror)
-  glass.rotation.set(.168,.192,0,'YXZ')
+  glass.rotation.set(.168,Math.sign(cockpitFrame.eye[0])*.192,0,'YXZ')
   glass.layers.set(1)
   toyota.suspension.add(glass)
   const camera=new T.PerspectiveCamera(21.5,3.53,.12,830)
@@ -35,7 +36,7 @@ export function rearMirror(toyota,probe,small,type){
     glass.visible=inside
     if(inside&&(!wasInside||force||frame%(fast?4:2)===0)){
       const tail=body.halfLength+.07
-      camera.position.set(car.x+tail*Math.sin(car.heading),1.03,car.z+tail*Math.cos(car.heading))
+      camera.position.set(car.x+tail*Math.sin(car.heading),1.03+spec.glazing[0],car.z+tail*Math.cos(car.heading))
       camera.rotation.set(-.037,car.heading+Math.PI,0,'YXZ')
       probe.behind(toyota.rig,camera,target)
     }

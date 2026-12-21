@@ -1,13 +1,14 @@
-import {axle} from './rolling.js'
+import {axle as gtAxle} from './rolling.js'
 import {HALF_WIDTH} from './track.js'
 
 const clamp=(x,lo=0,hi=1)=>Math.min(hi,Math.max(lo,x))
 const ramp=(a,b,x)=>{const u=clamp((x-a)/(b-a));return u*u*(3-2*u)}
 
 // Relative slip at a rear contact, including the velocity of the tyre pivot
-// under yaw. Loads correspond to a lightweight coupe on a 2.39 m wheelbase.
+// under yaw. Wheel separation and spin come from the selected chassis.
 // T is an effective tread-surface temperature, not the bulk carcass.
 export function heatContact(wheel,car,sin,cos,dt,wet){
+  const axle=car.spec?.axle??gtAxle
   const s=wheel.side,angular=car.yawRate
   const forward=-sin*car.vx-cos*car.vz+angular*axle.halfTrack*s
   const lateral=cos*car.vx-sin*car.vz+angular*axle.rear
@@ -152,6 +153,7 @@ export class TireFlow {
   // The air field follows the vehicle, while packets use world coordinates
   // throughout. Outside the local pressure grid the wake mixes into the wind.
   advance(now,car,weather,road){
+    const axle=car.spec?.axle??gtAxle
     const last=frameAt(now)
     const sin=Math.sin(car.heading),cos=Math.cos(car.heading)
     const ux=road?Math.cos(road.heading):0,uz=road?-Math.sin(road.heading):0

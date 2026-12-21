@@ -65,7 +65,19 @@ for(const s of [1,-1]){
   })
   at(74,381,542,43,(w,h)=>mark(g,'P O R T    M O T O R W O R K S','Pit',0,0,w,h,night))
   at(-206,220,311,46,(w,h)=>mark(g,'TOYOTA','Pit',0,0,w,h,ice))
-  at(-1947,364,172,81,(w,h)=>badge(g,0,0,w,h))
+  at(-1947,364,162,79,(w,h)=>badge(g,0,0,w,h))
+  at(-1938,496,171,29,(w,h)=>mark(g,'BAY  OIL','Speed',0,0,w,h,night))
+  at(-1913,242,166,31,(w,h)=>mark(g,'SHINKO','Speed',0,0,w,h,ice))
+  // Small contingency marks stay grouped by the number and fender,
+  // leaving the illuminated door and shoulder graphics uninterrupted.
+  at(-749,623,145,33,(w,h)=>mark(g,'S  /  26','Pit',0,0,w,h,night))
+  at(-752,567,179,44,(w,h)=>{
+    poly(g,night,[0,0],[w,0],[w-9,h],[-10,h])
+    mark(g,'MOTOR  OIL','Speed',4,8,w-19,h-17,ice)
+  })
+  at(-537,258,140,26,(w,h)=>mark(g,'RACING','Pit',0,0,w,h,night))
+  at(1019,701,141,33,(w,h)=>mark(g,'SHINKO','Pit',0,0,w,h,night))
+  at(1933,260,168,41,(w,h)=>mark(g,'P O R T','Pit',0,0,w,h,red))
   at(1943,631,198,55,(w,h)=>mark(g,'SHINKO','Speed',0,0,w,h,ice))
   at(1943,579,185,27,(w,h)=>mark(g,'RACING   SERVICE','Pit',0,0,w,h,ice))
   at(1390,781,288,36,(w,h)=>mark(g,'BAY   MOTOR   OIL','Pit',0,0,w,h,ice))
@@ -86,6 +98,11 @@ g.translate(0,-1956)
 g.rotate(Math.PI)
 mark(g,'BAYSIDE','Speed',-391,-96,598,192,night)
 mark(g,'GT','Speed',231,-96,163,192,red)
+g.restore()
+g.save()
+g.translate(0,-1058)
+g.rotate(Math.PI)
+mark(g,'P O R T    M O T O R W O R K S','Pit',-219,-42,438,81,night)
 g.restore()
 g.save();g.translate(-248,31);plateNumber(g,496,484);g.restore()
 g.restore()
@@ -122,8 +139,10 @@ draw('wind',4,204,2040,171,night,()=>{
   mark(c,'G R   S U P R A','Speed',565,32,1232,104,ice)
 })
 draw('rear',4,385,1204,254,night,()=>{
-  badge(c,43,36,346,178)
-  mark(c,'Supra','Speed',442,11,704,162,ice)
+  poly(c,red,[19,208],[117,29],[202,29],[103,208])
+  poly(c,ice,[132,208],[230,29],[260,29],[162,208])
+  mark(c,'BAYSIDE','Speed',262,38,682,171,ice)
+  mark(c,'GT','Speed',964,37,193,172,red)
 })
 draw('race',1220,385,286,254,night,(w,h)=>plateNumber(c,w,h))
 draw('toyota',4,650,1240,157,night,()=>mark(c,'T O Y O T A','Pit',37,15,1166,127,ice))
@@ -134,7 +153,17 @@ draw('rubber',4,820,2040,154,'#272727',()=>{
     mark(c,i?'GT500':'R 18','Pit',i*1024+788,52,172,48,'#e4ac2b')
   }
 })
-draw('tag',1260,656,776,147,night,()=>mark(c,'GT    5 0 0','Speed',34,18,703,102,ice))
+draw('service',1263,660,427,124,night,()=>{
+  mark(c,'RACING  SERVICE','Pit',31,13,365,51,ice)
+  c.fillStyle=red;c.fillRect(17,75,393,3)
+  mark(c,'Y O K O H A M A','Pit',81,89,264,24,'#bdc5ce')
+})
+draw('tag',1703,656,330,147,ice,()=>{
+  c.scale(330/776,1)
+  poly(c,red,[21,125],[76,20],[162,20],[108,125])
+  poly(c,night,[121,125],[176,20],[213,20],[158,125])
+  mark(c,'SHINKO','Speed',213,19,522,105,night)
+})
 draw('mesh',4,984,2040,548,'#0b0d11',()=>{
   for(let j=-1;j<30;j++)for(let i=0;i<90;i++){
     const x=i*24+j%2*12,y=j*20

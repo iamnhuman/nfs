@@ -58,23 +58,23 @@ export function addHarbour(scene,weather,maps,strikes,building,small,renderer,{d
   motions?.push(model,...casters.filter(m=>m.userData.palette))
   const shadow=renderer?harbourSun(model,casters,small):null
   let last=-Infinity
-  return function update(age,elapsed,car,audio,dt){
+  return function update(age,elapsed,car,audio,dt,pose=null,walk=null,count=0,now=elapsed){
     creature.visible=age!==-Infinity
     const t=age??-1
     if(creature.visible){
       // Breathe in the launch pose while parked, without consuming the hit.
       const sway=.019*Math.sin(elapsed*.93)
       const blend=age===null?1:t>=windUp?1-T.MathUtils.smoothstep(t,windUp,windUp+.18):0
-      move((age??windUp)+sway*blend)
+      move((age??windUp)+sway*blend,pose)
     }
-    const active=wreck(t)
+    const active=wreck(t,walk,count,now)
     if(shadow){
-      const range=Math.hypot(car.x+96,car.z+358)
+      const range=pose?0:Math.hypot(car.x+96,car.z+358)
       const weight=(1-T.MathUtils.smoothstep(range,491,576))*T.MathUtils.smoothstep(weather.sun,0,.045)
-      shadow(renderer,weight,creature.visible)
+      shadow(renderer,weight,creature.visible,pose)
     }
     if(dt>0&&t>last&&t-last<.16){
-      if(creature.visible)for(const step of steps){
+      if(creature.visible&&!pose)for(const step of steps){
         const distance=Math.hypot(car.x-step.x,car.z-step.z)
         const soundAt=step.land+Math.min(1.8,distance/343)
         if(last<soundAt&&t>=soundAt)audio.footfall?.(T.MathUtils.clamp(180/Math.max(distance,1),.1,1))
@@ -91,7 +91,7 @@ export function addHarbour(scene,weather,maps,strikes,building,small,renderer,{d
       }
     }
     last=t
-    return active&&car.z<134&&car.x>-247
+    return !!pose||active&&car.z<134&&car.x>-247
   }
 }
 

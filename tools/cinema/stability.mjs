@@ -1,10 +1,12 @@
-import {Matrix4, Vector3} from 'three'
+import {DoubleSide, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3} from 'three'
 import {pane} from '../supra/profile.mjs'
 import {body as chassis} from '../../src/gt500.js'
 
 const width=[-1.13,1.13] // including both mirrors
-const heights=[0,chassis.height+.02]
-const ends=[-chassis.halfLength,chassis.halfLength]
+function carBounds(director){
+  const {height,halfLength}=director.vehicle?.body??chassis
+  return {heights:[0,height+.02],ends:[-halfLength,halfLength]}
+}
 
 // Compare the raw light output, before video compression. Samples are taken in
 // fixed regions during the tail of each static shot (after exposure settles).
@@ -21,19 +23,35 @@ const regions={
 export function pulse(prev,value,next){
   return Math.max(0,Math.min(prev,next)-value,value-Math.max(prev,next))
 }
+// Sample the exact packed rear pane, never a generic loft which may land
+// on sheet metal or beyond a different generation's quarter-window seal.
+function hatchSurface(state){
+  if(!state.car.spec||state.car.spec.id==='gt500')return pane
+  const geometry=state.toyota.rig.getObjectByName('CarBody_Windows_0').geometry
+  const sheet=new Mesh(geometry,new MeshBasicMaterial({side:DoubleSide}))
+  const ray=new Raycaster(new Vector3(),new Vector3(0,-1,0))
+  return (_,s,t)=>{
+    ray.ray.origin.set(s*.47,2,1.003+.754*t)
+    const hit=ray.intersectObject(sheet,false)[0]
+    if(!hit)throw Error('Missing hatch glass at '+s+', '+t)
+    return hit.point
+  }
+}
 export function glassMotion(director,w,h,fps){
   if(director.scripted!==false)throw Error('Use --reel=lap for a continuous chase camera')
   let camera,body
   const update=director.frame
   director.frame=function(state){
     camera=state.camera;body=state.toyota.cabinPose
+    if(!points.length){
+      const surface=hatchSurface(state)
+      for(let y=0;y<20;y++)for(let x=0;x<80;x++)
+        points.push(surface(true,-.67+1.34*x/79,.54+.355*y/19))
+    }
     return update.call(this,state)
   }
   const points=[]
-  // A patch high on the actual curved fastback, above the wing.
-  for(let y=0;y<20;y++)for(let x=0;x<80;x++)
-    points.push(pane(true,-.67+1.34*x/79,.54+.355*y/19))
-  let a=new Float32Array(points.length),b=a.slice(),c=a.slice()
+  let a=new Float32Array(80*20),b=a.slice(),c=a.slice()
   const view=new Matrix4(),point=new Vector3()
   let triples=0,maxCount=0,total=0,maxJump=0,at=0,countAt=0
   const luma=(p,k)=>.2126*p[k]+.7152*p[k+1]+.0722*p[k+2]
@@ -109,6 +127,7 @@ export function stability(w,h,span,initial){
 // the road edges. A three-frame extremum is a proxy for sparkle; a real
 // reflected highlight passing over a wet patch can also produce one.
 export function roadMotion(director,w,h){
+  const {heights,ends}=carBounds(director)
   let camera,track,body
   const previous=director.frame
   director.frame=function(state){
@@ -130,7 +149,7 @@ export function roadMotion(director,w,h){
   }
   const luma=(p,i)=>p[i]*.2126+p[i+1]*.7152+p[i+2]*.0722
   const hist=new Uint32Array(256)
-  let count=0,sum=0,flashes=0,frames=0,worst=0
+  let count=0,sum=0,flashes=0,frames=0,worst=0,worstFrame=0
   function measure(bytes){
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     let visible=0,c=0
@@ -175,7 +194,10 @@ export function roadMotion(director,w,h){
         if(n>20){flashes++;c++}
       }
     }
-    if(visible>40){frames++;worst=Math.max(worst,c/visible)}
+    if(visible>40){
+      frames++
+      if(c/visible>worst){worst=c/visible;worstFrame=director.index-1}
+    }
   }
   function report(){
     let hits=0
@@ -183,7 +205,7 @@ export function roadMotion(director,w,h){
     if(!frames)throw Error('No road points in the chase view')
     console.log('Road • '+count+' triples • mean pulse '+(sum/count).toFixed(3)+
       ' • p95 '+p95+' • >20 '+(100*flashes/count).toFixed(3)+'% • peak '+(100*worst).toFixed(3)+'%')
-    return {count,p95,flashes,worst}
+    return {count,p95,flashes,worst,worstFrame}
   }
   return {measure,report}
 }
@@ -192,19 +214,22 @@ export function roadMotion(director,w,h){
 // Follow the reflected *source* through the actual view projection. Reject
 // occlusion by the GT and any ray which misses the paved part of the track.
 export function mirrorMotion(director,w,h){
-  const frame=director.frame,lights=[]
+  const {heights,ends}=carBounds(director)
+  const frame=director.frame,lights=[],barriers=[]
   let camera,body,track
   const pose=new Matrix4(),vp=new Matrix4(),p=new Vector3(),fwd=new Vector3()
   director.frame=function(state){
-    camera=state.camera;body=state.toyota.cabinPose;track=state.track
+    camera=state.camera;body=state.toyota.cabinPose
+    track=state.track
     if(!lights.length)state.scene.traverse(o=>{
+      if(o.isMesh&&o.material.userData?.lightChart==='barrier')barriers.push(o)
       if(!o.isInstancedMesh||o.material.name!=='Road light • area filter')return
       for(let i=0;i<o.count;i++){
         o.getMatrixAt(i,pose)
         const source=new Vector3().setFromMatrixPosition(pose.premultiply(o.matrixWorld))
         if(source.y<.5||source.y>12)continue
         source.y*=-1
-        lights.push({source,last:-5,patch:source.clone()})
+        lights.push({source,last:-5,patch:source.clone(),eye:new Vector3()})
       }
     })
     return frame.call(this,state)
@@ -250,7 +275,7 @@ export function mirrorMotion(director,w,h){
         jumps.push(jump)
         if(!largest||jump>largest.jump){
           largest={jump,index:director.index-1,light:source.toArray(),patch:lamp.patch.toArray(),
-            xy:[lamp.x,lamp.y],values:[lamp.a,lamp.b,value]}
+            eye:lamp.eye.toArray(),xy:[lamp.x,lamp.y],values:[lamp.a,lamp.b,value]}
         }
         light.push(lamp.b)
       }
@@ -258,6 +283,7 @@ export function mirrorMotion(director,w,h){
       lamp.b=value
       lamp.last=epoch
       lamp.patch.copy(p);lamp.x=cx;lamp.y=cy
+      lamp.eye.copy(eye)
     }
   }
   return {measure,report(){
@@ -267,7 +293,22 @@ export function mirrorMotion(director,w,h){
     const tail=percentile(jumps,.99),peak=jumps.at(-1),high=percentile(light,.95)
     console.log('Reflected lamps • '+light.length+' triples • Y95 '+high.toFixed(2)+
       ' • p99 pulse '+tail.toFixed(2)+' • max '+peak.toFixed(2))
-    if(process.argv.includes('--diagnose'))console.log('Largest',JSON.stringify(largest))
+    if(process.argv.includes('--diagnose')){
+      // A line of sight can leave the deck on the inside of a hairpin.
+      // Check both segments against the real chamfered concrete mesh for
+      // the peak frame. Do not drop occluded samples from the statistics.
+      const origin=new Vector3(...largest.patch)
+      const towardEye=new Vector3(...largest.eye)
+      const towardLight=new Vector3(...largest.light)
+      towardLight.y*=-1
+      const hitAt=end=>{
+        const ray=new Raycaster(origin,end.clone().sub(origin).normalize(),.001,end.distanceTo(origin))
+        const hit=ray.intersectObjects(barriers,false)[0]
+        return hit?{m:track.nearest(hit.point.x,hit.point.z).m,y:hit.point.y}:null
+      }
+      largest.concrete={toEye:hitAt(towardEye),toLight:hitAt(towardLight)}
+      console.log('Largest',JSON.stringify(largest))
+    }
     return {tail,peak,high,largest}
   }}
 }

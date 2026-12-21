@@ -4,11 +4,14 @@
 import assert from 'node:assert/strict'
 import {offscreen} from './offscreen.mjs'
 import {picture} from './picture.mjs'
+import {vehicle} from '../../src/vehicles.js'
 import {glassMotion,mirrorMotion,roadMotion,pulse} from './stability.mjs'
 
 const arg=(k,f)=>process.argv.find(s=>s.startsWith('--'+k+'='))?.split('=')[1]??f
 const w=+arg('w',960),h=+arg('h',540),fps=+arg('fps',60),n=+arg('frames',42)
 const director=picture('lap',arg,fps)
+director.vehicle=vehicle(arg('car','gt500'))
+console.log(director.vehicle.name)
 const starts=arg('positions','0,.96,3.2,4.18,5.95,9.3,13.2,17,18.13,24.4,31.1,46.6,48.9,57.1,60.7').split(',').map(Number)
 const pixels=Buffer.alloc(w*h*4)
 const view=director.frame
@@ -63,6 +66,20 @@ for(const at of starts){
   assert.ok(Math.min(...light)>6&&Math.max(...light)<244,'extreme exposure at '+m)
   assert.ok(Math.max(...pulses)<16,'large isolated change at '+m)
   const glassStats=hatch?.report(),roadStats=road?.report(),lampStats=lamps?.report()
+  // The distance in the summary is the *end* of a segment. Locate the
+  // actual peak at the middle frame of its triple, after warm-up.
+  if(process.argv.includes('--diagnose')){
+    function mark(name,frame){
+      const pose=director.telemetry[frame]
+      if(pose)console.log(name,'• frame',frame,'•',pose.t.toFixed(3)+' s •',pose.m.toFixed(2)+' m')
+    }
+    if(hatch){
+      const start=Math.round(fps*at)+lead
+      if(glassStats.maxJump)mark('Hatch mean',start+Math.round(fps*glassStats.at))
+      if(glassStats.maxCount)mark('Hatch area',start+Math.round(fps*glassStats.countAt))
+    }
+    if(roadStats?.worst)mark('Road area',roadStats.worstFrame)
+  }
   if(hatch)assert.ok(glassStats.maxJump<7,'check hatch glass highlights')
   if(road)assert.ok(roadStats.worst<.28,'check road reflection stability')
   if(lamps)assert.ok(lampStats.tail<16,'check reflected lamp stability')

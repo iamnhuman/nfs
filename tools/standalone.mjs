@@ -3,6 +3,7 @@
 import {build} from 'esbuild'
 import {readFileSync,writeFileSync,renameSync,readdirSync,mkdirSync} from 'node:fs'
 import {extname} from 'node:path'
+import {deflateSync} from 'node:zlib'
 import {Script} from 'node:vm'
 import {createHash} from 'node:crypto'
 
@@ -26,8 +27,19 @@ if(/@import|url\((?!["']?data:)/.test(style))throw Error('Unexpected external st
 const page=readFileSync('web/index.html','utf8')
 const credits=readFileSync('public/credits.txt','utf8')
   .replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-const block=names.map(name=>'<script data-bayside-asset="'+name+'" type="'+types[extname(name)]+'">'+
-  readFileSync(directory+name).toString('base64')+'</script>').join('\n')
+// Preconditioned mesh buffers and large empty regions in light volumes
+// still compress well. Do not recompress photos or pay an inflate cost
+// for small savings. The hosted version continues to use raw files.
+const block=names.map(name=>{
+  const data=readFileSync(directory+name)
+  const ext=extname(name)
+  const packed=['.bin','.glb','.hdr'].includes(ext)?deflateSync(data,{level:9}):data
+  const compress=packed.length<data.length*.9
+  const flag=compress?' data-codec="zlib"':''
+  const bytes=compress?packed:data
+  return '<script data-bayside-asset="'+name+'" type="'+types[ext]+'"'+flag+'>'+
+    bytes.toString('base64')+'</script>'
+}).join('\n')
 const html=page.replace('</head>',()=>'<style>'+style+'</style>\n</head>')
   .replace(/<a href="\/credits\.txt"[^>]*>([^<]+)<\/a>/,(_link,label)=>
     '<details class="credits"><summary>'+label+'</summary><pre>'+credits+'</pre></details>')
@@ -46,7 +58,8 @@ console.log('index.html • '+names.length+' original assets • '+(Buffer.byteL
 const version=str=>createHash('sha256').update(str).digest('hex').slice(0,12)
 const lights=version(Buffer.concat(['irradiance','air','city-light','minus','yard-light','collapse'].map(n=>readFileSync(directory+n+'.bin'))))
 // Publish the body, alternate indices and visibility bake as one cache unit.
-const vehicle=version(Buffer.concat(['supra.glb','supra-lod.bin','supra-light.bin'].map(n=>readFileSync(directory+n))))
+const vehicle=version(Buffer.concat(['supra','a90','a80']
+  .flatMap(asset=>['.glb','-lod.bin','-light.bin'].map(ext=>readFileSync(directory+asset+ext)))))
 const online=page.replace('<html lang=', '<html data-public-root="./public/" data-light-version="'+lights+
     '" data-vehicle-version="'+vehicle+'" lang=')
   .replace('href="/credits.txt"','href="./public/credits.txt"')

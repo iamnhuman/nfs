@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {cityBatch,cityMaterial,tint,red,amber,ice,steel,charcoal,concrete,white,facade,sign} from './facades.js'
+import {cityBatch,cityMaterial,tint,red,amber,ice,steel,charcoal,concrete,facade,sign} from './facades.js'
+import {broadcastTower,towerLocation} from './broadcast.js'
 import {seeded} from './structure.js'
 import {facadeLight} from './city-light.js'
 import {navigationLights} from './emitters.js'
@@ -23,72 +24,6 @@ function station({ block }, rand) {
     }
   }
   block(337, 19.8, -65.93, 19.2, .27, .36, amber)
-}
-
-function broadcastTower(b, beacon) {
-  const { block, quad } = b
-  const hot = tint(0xff681c, 1.36)
-  const rust = tint(0xb23412, .89)
-  const whiteHot = tint(0xffe8ce, 2)
-  const base = -4.7
-  block(0, base, 0, 68, 6, 68, steel)
-  block(0, 1.3, 0, 44, 10, 42, charcoal)
-  block(0, 9.4, 0, 44.8, .55, 42.8, amber)
-
-  function beam(a, b, size, color) {
-    const axis = new T.Vector3().subVectors(b, a).normalize()
-    const u = Math.abs(axis.y) > .9 ? new T.Vector3(1,0,0) : new T.Vector3(0,1,0)
-    u.cross(axis).normalize()
-    const v = new T.Vector3().crossVectors(axis, u)
-    const section = p => [[1,1], [-1,1], [-1,-1], [1,-1]].map(([x,y]) =>
-      p.clone().addScaledVector(u, x*size/2).addScaledVector(v, y*size/2).toArray())
-    const start = section(a), end = section(b)
-    for (let i = 0; i < 4; i++) {
-      const j = (i+1) % 4
-      quad(start[i], start[j], end[j], end[i], color, white, i % 2 ? .55 : 1)
-    }
-  }
-  const rings = [
-    [1.3, 30], [13, 24], [24, 19], [33, 15.4], [42, 12.5], [50, 10.5],
-    [58, 9], [65, 8], [72, 7], [79, 6.6], [87, 6], [94, 5.6], [101, 5],
-    [108, 4.4], [115, 3.8], [122, 3.2], [128, 2.7], [135, 2.1], [142, 1.65],
-  ].map(([y,w]) => [[w,w], [-w,w], [-w,-w], [w,-w]].map(([x,z]) => new T.Vector3(x,y,z)))
-  for (let i = 1; i < rings.length; i++) {
-    const lo = rings[i-1], hi = rings[i]
-    const thickness = i < 6 ? .9 : i < 14 ? .55 : .37
-    for (let side = 0; side < 4; side++) {
-      const j = (side+1) % 4
-      beam(lo[side], hi[side], 2.1*thickness, hot)
-      beam(hi[side], hi[j], thickness, hot)
-      if (i > 2) {
-        beam(lo[side], hi[j], thickness, rust)
-        beam(lo[j], hi[side], thickness, rust)
-      } else {
-        const dir = new T.Vector3().subVectors(lo[j], lo[side]).normalize()
-        for (const k of [side, j]) {
-          const sign = k === side ? 1 : -1
-          const p = lo[k].clone().addScaledVector(dir, sign * (i === 1 ? 5 : 9))
-          const q = hi[k].clone().addScaledVector(dir, sign * (i === 1 ? 9 : 19))
-          beam(p, q, 1.4, hot)
-          beam(p, hi[k], thickness, rust)
-        }
-      }
-    }
-  }
-  for (const [y,w,h] of [[71, 22, 8], [121, 11, 5]]) {
-    block(0, y, 0, w, h, w, rust)
-    block(0, y+1.4, 0, w+.4, h*.48, w+.4, charcoal)
-    for (let j = 0; j < 2; j++) block(0, y+1.6+j*h*.3, 0, w+.6, .86, w+.6, whiteHot)
-    block(0, y+h, 0, w+1.4, .94, w+1.4, hot)
-    for (const x of [-w/2, w/2]) beacon(x, y+h+1.2, w/2, red)
-  }
-  for (let i = 0; i < 9; i++) {
-    const width = 3.3-.32*i
-    block(0, 142+i*4, 0, width, 4, width, i % 2 ? whiteHot : rust)
-  }
-  block(0, 178, 0, .72, 1.55, .72, rust)
-  beacon(0, 180, 0, red)
-  beacon(0, 142, 1.8, whiteHot)
 }
 
 const palette=[0xb6dcfa,0xa4c4de,0xf1e2d0,0x8395ab,0xe5e9f6,0xe9c4a4]
@@ -261,7 +196,7 @@ export function addSkyline(scene,weather,maps={},strikes){
   districts.name='Harbour skyline'
   const stats={towers:0,blocks:0}
   scene.add(districts)
-  const apron=cityBatch()
+  const apron=cityBatch(),sheds=[]
   const dockRand=seeded(3435)
   // A low row of utility buildings makes the ground plane readable under the
   // cranes. Keep the two ends of the apron clear of the collapsing structures.
@@ -278,68 +213,74 @@ export function addSkyline(scene,weather,maps={},strikes){
       apron.block(x+5.13*k,ground+.13,-296.7,.182,6.27,.21,steel)
       apron.block(x+5.13*k,ground+6.4,-296.4,.27,.23,1.22,amber)
     }
+    apron.finishSegment(i)
+    sheds.push({x,z,h,depth})
   }
   const utility=apron.mesh(material)
+  utility.userData.sheds=sheds
   utility.name='Quay buildings'
   districts.add(utility)
   for(const [shore,x,z,rotation,length,depth] of [
     ['north',-900,-290,0,1400,260],
     ['west',-475,342,Math.PI/2,587,205],
     ['south',440,342,Math.PI,902,243],
-    ['tower',42,-330,0,0,0],
+    ['tower',towerLocation.x,towerLocation.z,0,0,0],
     ['island',516,-476,-Math.PI/2,912,186]
   ]){
     function beacon(u,y,v,c){
       lights.push(x+u*Math.cos(rotation)+v*Math.sin(rotation),y,z-u*Math.sin(rotation)+v*Math.cos(rotation))
       colors.push(c.r,c.g,c.b)
     }
+    if(shore==='tower'){
+      const mast=broadcastTower({...maps,cityAtlas},weather,beacon,strikes)
+      mast.position.set(x,0,z)
+      districts.add(mast)
+      continue
+    }
     const chunks=Math.max(1,Math.ceil(length/215)),len=length/chunks
     for(let chunk=0;chunk<chunks;chunk++){
       const batch=cityBatch()
       const {block}=batch
       let from=chunk*len,to=from+len
-      if(shore==='tower')broadcastTower(batch,beacon)
-      else{
-        if(shore==='west'&&from<=337&&to>337)station(batch,rand)
-        block((from+to)*.5,-10,-depth/2,len,5.3,depth,bone,concrete,steel)
-        block((from+to)*.5,ground,-.77,len,.66,1.54,ballast)
-        for(let i=from+9;i<to;i+=32){
-          block(i,ground-1.95,.29,.59,2.42,.62,steel)
-          block(i,ground,-2.12,.22,5.5,.22,steel)
-          block(i,ground+5.5,-1.86,.7,.2,.96,steel)
-          beacon(i,ground+5.72,-1.3,amber)
-        }
-        if(shore==='island'&&from<=281&&to>281){headland(batch,281,-31,rand,beacon);stats.towers++}
-        const rows=Math.floor(depth/46)
-        const span=(depth-7)/rows
-        for(let row=0;row<rows;row++){
-          for(let u=from+4;u<to-18;){
-            const w=Math.min(to-u-3,18+rand()*29)
-            const d=18+rand()*(span-24)
-            const px=u+w/2,pz=-7-span*(row+.5)+rand()*2-.96
-            const worldX=px+x
-            u+=w+4.6+rand()*9
-            if(shore==='north'&&Math.abs(worldX-42)<39+w/2&&pz>-111)continue
-            if(shore==='north'&&worldX+w/2>-178&&worldX-w/2<9&&pz>-135)continue
-            if(shore==='west'&&Math.abs(px-337)<12+w/2&&row<3)continue
-            if(shore==='island'&&row===0&&Math.abs(px-281)<51+w*.5)continue
-            const sunGap=shore==='north'&&worldX>94&&worldX<273-.35*pz
-            const tower=!sunGap&&row>0&&rand()<(row===1?.24:.44)
-            let h=tower?68+rand()*92:14+rand()*(row?41:23)
-            if(sunGap)h=10+rand()*13
-            if(shore==='island'&&Math.abs(px-281)<80)h=Math.min(h,28+rand()*27)
-            // Continue the solar corridor to the last block of the skyline.
-            // Give its roof plant and aerials headroom below the sunset.
-            if(shore==='north'&&pz< -155&&Math.abs(worldX-(186-z-pz)*.53)<w*.5+11)
-              h=Math.min(h,(186-z-pz)*.18-27)
-            if(shore==='north'&&worldX>-156&&worldX<106)h=Math.min(h,42+rand()*22)
-            if(h>62){
-              highrise(batch,px,pz,w,d,h,rand,beacon,row)
-              stats.towers++
-            }else{
-              midrise(batch,px,pz,w,d,h,rand,beacon,row,shore)
-              stats.blocks++
-            }
+      if(shore==='west'&&from<=337&&to>337)station(batch,rand)
+      block((from+to)*.5,-10,-depth/2,len,5.3,depth,bone,concrete,steel)
+      block((from+to)*.5,ground,-.77,len,.66,1.54,ballast)
+      for(let i=from+9;i<to;i+=32){
+        block(i,ground-1.95,.29,.59,2.42,.62,steel)
+        block(i,ground,-2.12,.22,5.5,.22,steel)
+        block(i,ground+5.5,-1.86,.7,.2,.96,steel)
+        beacon(i,ground+5.72,-1.3,amber)
+      }
+      if(shore==='island'&&from<=281&&to>281){headland(batch,281,-31,rand,beacon);stats.towers++}
+      const rows=Math.floor(depth/46)
+      const span=(depth-7)/rows
+      for(let row=0;row<rows;row++){
+        for(let u=from+4;u<to-18;){
+          const w=Math.min(to-u-3,18+rand()*29)
+          const d=18+rand()*(span-24)
+          const px=u+w/2,pz=-7-span*(row+.5)+rand()*2-.96
+          const worldX=px+x
+          u+=w+4.6+rand()*9
+          if(shore==='north'&&Math.abs(worldX-42)<39+w/2&&pz>-111)continue
+          if(shore==='north'&&worldX+w/2>-178&&worldX-w/2<9&&pz>-135)continue
+          if(shore==='west'&&Math.abs(px-337)<12+w/2&&row<3)continue
+          if(shore==='island'&&row===0&&Math.abs(px-281)<51+w*.5)continue
+          const sunGap=shore==='north'&&worldX>94&&worldX<273-.35*pz
+          const tower=!sunGap&&row>0&&rand()<(row===1?.24:.44)
+          let h=tower?68+rand()*92:14+rand()*(row?41:23)
+          if(sunGap)h=10+rand()*13
+          if(shore==='island'&&Math.abs(px-281)<80)h=Math.min(h,28+rand()*27)
+          // Continue the solar corridor to the last block of the skyline.
+          // Give its roof plant and aerials headroom below the sunset.
+          if(shore==='north'&&pz< -155&&Math.abs(worldX-(186-z-pz)*.53)<w*.5+11)
+            h=Math.min(h,(186-z-pz)*.18-27)
+          if(shore==='north'&&worldX>-156&&worldX<106)h=Math.min(h,42+rand()*22)
+          if(h>62){
+            highrise(batch,px,pz,w,d,h,rand,beacon,row)
+            stats.towers++
+          }else{
+            midrise(batch,px,pz,w,d,h,rand,beacon,row,shore)
+            stats.blocks++
           }
         }
       }
